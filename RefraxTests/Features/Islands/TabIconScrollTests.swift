@@ -79,13 +79,6 @@ private final class TabIconScrollFixture {
         let overControls = TabIconScrollHold.icon(icon.frame, holds: point, slack: 0)
         return input.route(sample, keyHeld: keyHeld, at: point, eligible: { eligible }, overControls: { overControls })
     }
-
-    /// The page view finished the move a step began.
-    func settleTravel() {
-        if let id = islands.travel?.id {
-            islands.finishTravel(id)
-        }
-    }
 }
 
 private func gesture(_ phase: NSEvent.Phase, _ dx: CGFloat = 0, _ dy: CGFloat = 0) -> TableScrollRouter.Sample {
@@ -175,7 +168,6 @@ struct TabIconScrollInputTests {
         #expect(fixture.window.activeTabID == tabs[1].id)
         #expect(fixture.route(gesture(.changed, 0, -30), at: fixture.onIcon()))
         #expect(fixture.window.activeTabID == tabs[2].id)
-        fixture.settleTravel()
         // The rest of the gesture and its momentum are swallowed without another step.
         #expect(fixture.route(gesture(.changed, 0, -80), at: fixture.onIcon()))
         #expect(fixture.route(gesture(.ended), at: fixture.onIcon()))
@@ -195,7 +187,6 @@ struct TabIconScrollInputTests {
         fixture.route(gesture(.ended), at: fixture.onIcon())
         fixture.route(momentum(.began, 0, -10), at: fixture.onIcon())
         fixture.route(momentum(.ended), at: fixture.onIcon())
-        fixture.settleTravel()
         #expect(fixture.window.activeTabID == tabs[2].id)
         #expect(fixture.route(gesture(.began), at: fixture.onIcon()))
         #expect(fixture.route(gesture(.changed, 0, 60), at: fixture.onIcon()))
@@ -211,7 +202,6 @@ struct TabIconScrollInputTests {
         fixture.route(gesture(.changed, 0, -60), at: fixture.onIcon())
         fixture.route(gesture(.ended), at: fixture.onIcon())
         fixture.route(momentum(.began, 0, -20), at: fixture.onIcon())
-        fixture.settleTravel()
         fixture.input.pointerMoved(to: fixture.onPage, keyHeld: false)
         #expect(fixture.input.holdsOnTabIcon == false)
         #expect(fixture.canvas.floatingVisibility.isHeld == false)
@@ -277,10 +267,8 @@ struct TabIconScrollInputTests {
         #expect(fixture.route(wheel(0, -1), at: fixture.onIcon()))
         #expect(fixture.window.activeTabID == tabs[2].id)
         #expect(fixture.canvas.floatingVisibility.isHeld)
-        fixture.settleTravel()
         #expect(fixture.route(wheel(0, 1), at: fixture.onIcon()))
         #expect(fixture.window.activeTabID == tabs[1].id)
-        fixture.settleTravel()
         fixture.input.pointerMoved(to: fixture.onPage, keyHeld: false)
         #expect(fixture.canvas.floatingVisibility.isHeld == false)
         #expect(fixture.route(wheel(0, -1), at: fixture.onPage) == false)
@@ -306,7 +294,6 @@ struct TabIconScrollInputTests {
         let tabs = fixture.threeTabs()
         fixture.route(gesture(.began), at: fixture.onIcon())
         fixture.route(gesture(.changed, 0, -60), at: fixture.onIcon())
-        fixture.settleTravel()
         fixture.input.interrupt()
         #expect(fixture.input.holdsOnTabIcon == false)
         // What is left of the gesture is swallowed and steps no further.
@@ -334,7 +321,6 @@ struct TabIconScrollInputTests {
         fixture.route(gesture(.ended), at: fixture.onIcon())
         fixture.route(momentum(.began, 0, -10), at: fixture.onIcon())
         fixture.route(momentum(.ended), at: fixture.onIcon())
-        fixture.settleTravel()
         fixture.canvas.releaseFloatingTabs()
         fixture.input.pointerMoved(to: fixture.onPage, keyHeld: false)
         #expect(fixture.input.holdsOnTabIcon == false)

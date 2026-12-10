@@ -105,27 +105,6 @@ enum RowDragExit {
     case handedOff
 }
 
-/// How a page replaces the current one.
-nonisolated enum TravelStyle: Sendable {
-    /// A neighbor in the same island: the pages slide in the direction of travel.
-    case slide(TableDirection)
-    /// Another island: the page shrinks toward its island and the next grows out of the other.
-    case cross(TableDirection)
-}
-
-/// One page replacing another, for ``PageTravelView`` to animate.
-struct PageTravel: Identifiable {
-    let id = UUID()
-    let outgoing: NSImage?
-    let style: TravelStyle
-}
-
-/// A push against an island's edge that did not cross it, for the page view to show.
-struct EdgeBump: Identifiable, Equatable {
-    let id = UUID()
-    let direction: TableDirection
-}
-
 /// An edge pushed against: a second push the same way, soon enough, crosses to the island there.
 struct ArmedCrossing: Equatable {
     let direction: TableDirection
@@ -177,12 +156,6 @@ final class IslandController {
 
     private(set) var islands: [Island] = []
     private(set) var state = IslandState()
-    /// The move under way, for the page view to animate.
-    private(set) var travel: PageTravel?
-    /// A step asked for while a move is under way: it runs when the move lands.
-    @ObservationIgnored private var pendingStep: TableDirection?
-    /// The last push against an edge that did not cross it.
-    private(set) var bump: EdgeBump?
     /// The edge the last push leaned on: the next push the same way crosses.
     private(set) var armedCrossing: ArmedCrossing?
     /// The row being dragged, and where it would land: an island, the page's side, or, on
@@ -265,9 +238,6 @@ final class IslandController {
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var spaceID: UUID?
     @ObservationIgnored private var activatedHere: UUID?
-    /// The page view shows the page itself: set by the page view, false while a slab or a
-    /// move's images stand in for it. A move from a live page renders it first.
-    @ObservationIgnored var liveIsVisible = false
 
     @ObservationIgnored private unowned let windowState: WindowState
     @ObservationIgnored private unowned let tabManager: TabManager
@@ -494,8 +464,14 @@ final class IslandController {
         return IslandArrangement(items: items, area: lane)
     }
 
+    /// The page's leading inset beside the islands arranged at its side. A held reveal lays
+    /// its islands over the page, so only the islands that show without it count while it
+    /// lasts and the page keeps its layout.
     var navigationInset: CGFloat {
-        guard !visibleIslands.isEmpty, !canvas.isMomentaryNavigation else { return 0 }
+        let besidePage = canvas.isMomentaryNavigation
+            ? visibleIslands.contains { $0.placement.isPinned || $0.id == emergingIslandID || $0.id == heldControlsIslandID }
+            : !visibleIslands.isEmpty
+        guard besidePage else { return 0 }
         return automaticArrangement?.pageInset ?? 0
     }
 
@@ -773,40 +749,26 @@ final class IslandController {
 
     // MARK: - Moving between pages
 
-    /// Steps to the neighbor in `direction`; at the island's edge, crosses to the island that
-    /// way, or pushes against nothing.
     /// A step in `direction`: to the neighbor row, or toward the next island. A scroll
     /// against the island's edge leans on it first and crosses on the second push; a click on
-    /// the label that names the island, `atOnce`, crosses with the first.
+    /// the label that names the island, `atOnce`, crosses with the first. The page switches
+    /// in place, as a click on its row would.
     func step(_ direction: TableDirection, atOnce: Bool = false) {
-        guard travel == nil else {
-            pendingStep = direction
-            return
-        }
         if let tab = destination(toward: direction) {
             armedCrossing = nil
-            travel(to: tab, style: .slide(direction))
+            arrive(at: tab)
         } else if let island = island(toward: direction), let tabID = lastTab[island.id] ?? island.tabIDs.first, let tab = tab(for: tabID) {
             // The island's edge resists: the first push leans on it, the second crosses.
             if atOnce || (armedCrossing.map { $0.direction == direction && Date.now.timeIntervalSince($0.at) < Layout.crossingWindow } ?? false) {
                 armedCrossing = nil
-                travel(to: tab, style: .cross(direction))
+                arrive(at: tab)
             } else {
                 armedCrossing = ArmedCrossing(direction: direction, at: .now)
-                pushEdge(direction, toast: "Once more to go to \(island.title)")
+                windowState.showToast("Once more to go to \(island.title)")
             }
         } else {
             armedCrossing = nil
-            pushEdge(direction, toast: direction == .up || direction == .down ? "No tab \(direction.rawValue) from here." : "No tab to the \(direction.rawValue) from here.")
-        }
-    }
-
-    /// A push that stays on this page: the slab bumps against the edge; a live page gets the word.
-    private func pushEdge(_ direction: TableDirection, toast: String) {
-        if canvas.showsPageSlab {
-            bump = EdgeBump(direction: direction)
-        } else {
-            windowState.showToast(toast)
+            windowState.showToast(direction == .up || direction == .down ? "No tab \(direction.rawValue) from here." : "No tab to the \(direction.rawValue) from here.")
         }
     }
 
@@ -1149,41 +1111,13 @@ final class IslandController {
         }
     }
 
-    /// Makes `tab` current with `style`: the outgoing page leaves as its snapshot. A page
-    /// still live is rendered first, through WebKit, while it stays on screen.
-    private func travel(to tab: Tab, style: TravelStyle) {
-        requestStoredSnapshot(for: tab)
-        guard liveIsVisible, let current = windowState.activeTab else {
-            start(PageTravel(outgoing: windowState.activeTab.flatMap { snapshot(for: $0.id) }, style: style), to: tab)
-            return
-        }
-        Task(name: "Capture the page before a move") { [weak self] in
-            guard let self else { return }
-            let snapshot = await refreshSnapshot(of: current)
-            guard !Task.isCancelled, windowState.activeTabID == current.id else { return }
-            canvas.showsPageSlab = true
-            start(PageTravel(outgoing: snapshot ?? self.snapshot(for: current.id), style: style), to: tab)
-        }
-    }
-
-    private func start(_ move: PageTravel, to tab: Tab) {
+    /// Makes `tab` current at the end of a step.
+    private func arrive(at tab: Tab) {
         clearSelection()
-        travel = move
         activatedHere = tab.id
         tabManager.setActiveTab(tab, in: windowState)
         if let island = island(holding: tab.id) {
             lastTab[island.id] = tab.id
-        }
-        prefetchNeighbourSnapshots()
-    }
-
-    /// The page view finished the move.
-    func finishTravel(_ id: UUID) {
-        guard travel?.id == id else { return }
-        travel = nil
-        if let next = pendingStep {
-            pendingStep = nil
-            step(next)
         }
     }
 
@@ -1967,18 +1901,6 @@ final class IslandController {
                 store(NSImage(cgImage: decoded, size: .zero), for: id)
             }
             capturing.remove(id)
-        }
-    }
-
-    /// Loads the stored images of the pages one step away in each direction, so a step shows
-    /// the page's picture from its first frame rather than a placeholder that fills in later.
-    func prefetchNeighbourSnapshots() {
-        for direction in TableDirection.allCases {
-            if let tab = destination(toward: direction) {
-                requestStoredSnapshot(for: tab)
-            } else if let island = island(toward: direction), let tabID = lastTab[island.id] ?? island.tabIDs.first, let tab = tab(for: tabID) {
-                requestStoredSnapshot(for: tab)
-            }
         }
     }
 

@@ -32,9 +32,6 @@ final class TabCanvasManager {
         !windowState.isSpaceLocked
     }
 
-    /// The page is shown as its image, a slab over the window's background.
-    var showsPageSlab = false
-
     /// The control rail shows whenever the floating controls do: it is the window's chrome and
     /// stays through a slab, which it never hides.
     var showsControlIsland: Bool {

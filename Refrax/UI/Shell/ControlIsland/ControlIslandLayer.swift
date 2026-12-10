@@ -18,7 +18,7 @@ struct ControlIslandLayer: View {
                 }
             }
         }
-        // Gone at once when the page becomes a slab; back with a fade once it is live again.
+        // Gone at once when the controls hide; back with a fade.
         .animation(canvas.showsControlIsland ? .easeOut(duration: Layout.returnDuration) : nil, value: canvas.showsControlIsland)
         .coordinateSpace(name: "browserControls")
         .windowContainerShape()

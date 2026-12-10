@@ -51,7 +51,7 @@ struct MainContentView: View {
     @ViewBuilder
     private var contentRouter: some View {
         if windowState.activeTab != nil {
-            PageTravelView()
+            WindowPageView()
         } else {
             FloatingStartPage()
         }

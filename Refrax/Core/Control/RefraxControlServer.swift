@@ -2656,14 +2656,6 @@ final class RefraxControlServer {
         return direction
     }
 
-    /// Waits for a move the page view animates to land, up to two seconds.
-    private func settleTravel(_ islands: IslandController) async {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while islands.travel != nil, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(30))
-        }
-    }
-
     private func handleIslands(_ params: ControlRequest.IslandsParams) async throws -> ControlResponse {
         let islands = try islandController()
         let canvas = try canvasManager()
@@ -2691,10 +2683,8 @@ final class RefraxControlServer {
             canvas.releaseFloatingTabs()
         case .step:
             try islands.step(direction(params.direction))
-            await settleTravel(islands)
         case .open:
             try islands.open(tab(params.tab))
-            await settleTravel(islands)
         case .moveRow:
             let target = try island(params.island)
             try islands.moveTab(tab(params.tab).id, to: params.row ?? Int.max, in: target.id)

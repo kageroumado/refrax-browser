@@ -9,7 +9,7 @@ import SwiftUI
 /// The view draws those and forwards gestures to them.
 ///
 /// Each pane's adapter is keyed by its page, so a page keeps its web view while it moves
-/// between cells, and the view itself is keyed by its tab (``PageTravelView``).
+/// between cells, and the view itself is keyed by its tab (``WindowPageView``).
 struct UnifiedContentView: View {
     let tab: Tab
 

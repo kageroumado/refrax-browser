@@ -57,12 +57,9 @@ struct FloatingTourTests {
             }
         }
 
-        /// Steps the page the way the wheel would, and lands the move the page view would animate.
+        /// Steps the page the way the wheel would.
         func step(_ direction: TableDirection) {
             table.step(direction)
-            if let travel = table.travel {
-                table.finishTravel(travel.id)
-            }
         }
 
         /// The direction from the current page to `tab`, its neighbor on the island.
