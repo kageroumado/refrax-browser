@@ -200,6 +200,11 @@ final class IslandController {
     }
     /// The island being moved, drawn over the others.
     var draggedIslandID: UUID?
+    /// How far the Favorites island, coupled under the control rail, gives to a pull before it
+    /// pops free.
+    private(set) var favoritesPull = CGSize.zero
+    /// The dragged Favorites island would couple under the rail if let go now.
+    private(set) var favoritesCoupleOnRelease = false
     /// Where each direction label sits while the key is held, in the window's content.
     @ObservationIgnored var directionLabelFrames: [TableDirection: CGRect] = [:]
     /// The island under the pointer, or the one the pointer just left; its header shows.
@@ -422,7 +427,10 @@ final class IslandController {
 
     private var iconRailFrames: [UUID: CGRect] {
         guard !bounds.isEmpty else { return [:] }
-        var occupied = obstacles + islands.filter { !$0.placement.iconsOnly }.map { island in
+        // An icon rail keeps clear of what is on screen, so it stays where it was put while the
+        // islands of titles are away.
+        let shown = Set(visibleIslands.map(\.id))
+        var occupied = obstacles + islands.filter { !$0.placement.iconsOnly && shown.contains($0.id) }.map { island in
             let frame = titleFrame(of: island)
             return CGRect(x: frame.minX, y: frame.minY - IslandGeometry.headerReserve, width: frame.width, height: frame.height + IslandGeometry.headerReserve)
         }
@@ -431,8 +439,11 @@ final class IslandController {
             let geometry = geometry(for: island)
             let height = geometry.size(rows: island.rows.count, in: bounds.size).height + island.headerReserve
             let placement = island.placement.railPlacement ?? defaultRailPlacement(height: height)
-            let frame = draggedIslandID == island.id ? placement.railFrame(in: bounds, height: height)
+            var frame = draggedIslandID == island.id ? placement.railFrame(in: bounds, height: height)
                 : IconRailLayout.frame(placement: placement, height: height, in: bounds, obstacles: occupied)
+            if island.isFavorites, island.placement.railPlacement == nil {
+                frame = frame.offsetBy(dx: favoritesPull.width, dy: favoritesPull.height)
+            }
             frames[island.id] = frame
             occupied.append(frame)
         }
@@ -443,6 +454,24 @@ final class IslandController {
     /// control rail is a car the File Island couples under (``FileIslandCoupling/cars(under:among:)``).
     var iconRails: [CGRect] {
         visibleIslands.filter(\.placement.iconsOnly).map(fullFrame(of:))
+    }
+
+    // MARK: - The Favorites Island Under the Rail
+
+    /// The Favorites island is coupled under the control rail: an icon rail with no place of
+    /// its own, it stands a gap under the rail's resting place and follows it. Dragged away
+    /// past a little resistance it keeps the place it is dropped at; dropped at the seam under
+    /// the rail it couples again. Both are kept for every space and window.
+    var favoritesAreCoupled: Bool {
+        island(Island.favoritesID).map { $0.placement.iconsOnly && $0.placement.railPlacement == nil } ?? false
+    }
+
+    /// Where the Favorites island stands coupled under the rail, for the preview of a drag
+    /// that would couple it; nil while there is no rail or no icon rail of favorites.
+    var favoritesCoupledFrame: CGRect? {
+        guard let island = island(Island.favoritesID), island.placement.iconsOnly, !windowState.controlIsland.railLayoutFrame.isEmpty else { return nil }
+        let height = geometry(for: island).size(rows: island.rows.count, in: bounds.size).height
+        return defaultRailPlacement(height: height).railFrame(in: bounds, height: height)
     }
 
     // MARK: - Hiding at the Edge
@@ -1644,9 +1673,22 @@ final class IslandController {
             let geometry = geometry(for: islands[index])
             let height = geometry.size(rows: islands[index].rows.count, in: bounds.size).height + islands[index].headerReserve
             var placement = islands[index].placement.railPlacement ?? defaultRailPlacement(height: height)
+            let rail = windowState.controlIsland.railLayoutFrame
+            if islands[index].isFavorites, islands[index].placement.railPlacement == nil, !rail.isEmpty {
+                // Held by the rail: it gives a little, then pops free under the pointer.
+                let home = placement.railFrame(in: bounds, height: height).origin
+                if let offset = FileIslandCoupling.resistedOffset(for: CGSize(width: origin.x - home.x, height: origin.y - home.y)) {
+                    update(\.favoritesPull, to: offset)
+                    return
+                }
+                favoritesPull = .zero
+            }
             placement.move(to: CGPoint(x: origin.x, y: origin.y - islands[index].headerReserve), in: bounds, height: height)
             islands[index].placement.railPlacement = placement
             state.islands[islandID] = islands[index].placement
+            if islands[index].isFavorites {
+                update(\.favoritesCoupleOnRelease, to: FileIslandCoupling.isAtSeam(placement.railFrame(in: bounds, height: height), rail: rail))
+            }
             return
         }
         let size = frame(of: islands[index]).size
@@ -1664,6 +1706,15 @@ final class IslandController {
 
     /// The move is over: the island's place is kept, and the others keep clear of it.
     func endIslandMove(keeping islandID: UUID? = nil) {
+        if islandID == Island.favoritesID {
+            // Let go at the seam under the rail, the Favorites island couples there again.
+            if favoritesCoupleOnRelease, let index = islands.firstIndex(where: \.isFavorites) {
+                islands[index].placement.railPlacement = nil
+                state.islands[Island.favoritesID] = islands[index].placement
+            }
+            favoritesCoupleOnRelease = false
+            favoritesPull = .zero
+        }
         if let islandID, let index = islands.firstIndex(where: { $0.id == islandID }),
            var placement = islands[index].placement.railPlacement, islands[index].placement.iconsOnly {
             let geometry = geometry(for: islands[index])

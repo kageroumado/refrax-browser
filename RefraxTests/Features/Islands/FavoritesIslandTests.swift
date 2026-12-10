@@ -94,6 +94,160 @@ struct FavoritesIslandTests {
         #expect(fixture.islands.iconRails.isEmpty)
     }
 
+    // MARK: - Coupling under the rail
+
+    private let rail = CGRect(x: 600, y: 200, width: ControlIslandPlacement.railWidth, height: 300)
+
+    /// A window with a rail away from every edge and two favorites coupled under it.
+    private func coupledFixture(defaults: UserDefaults? = nil) throws -> IslandFixture {
+        let fixture = try IslandFixture(defaults: defaults)
+        fixture.window.controlIsland.railFrame = rail
+        fixture.window.controlIsland.railLayoutFrame = rail
+        try favorite(fixture.tab("Mail"), in: fixture)
+        try favorite(fixture.tab("News"), in: fixture)
+        return fixture
+    }
+
+    private func frame(_ fixture: IslandFixture) throws -> CGRect {
+        try fixture.islands.fullFrame(of: favorites(fixture))
+    }
+
+    /// Drags the Favorites island by `translation` from where it stands, without letting go.
+    private func drag(_ fixture: IslandFixture, from start: CGPoint, by translation: CGSize) {
+        fixture.islands.draggedIslandID = Island.favoritesID
+        fixture.islands.moveIsland(Island.favoritesID, to: CGPoint(x: start.x + translation.width, y: start.y + translation.height))
+    }
+
+    private func letGo(_ fixture: IslandFixture) {
+        fixture.islands.draggedIslandID = nil
+        fixture.islands.endIslandMove(keeping: Island.favoritesID)
+    }
+
+    private func isClose(_ a: CGPoint, _ b: CGPoint) -> Bool {
+        abs(a.x - b.x) < 0.01 && abs(a.y - b.y) < 0.01
+    }
+
+    @Test
+    func `At first it is coupled a gap under the rail, and follows the rail`() throws {
+        let fixture = try coupledFixture()
+        #expect(fixture.islands.favoritesAreCoupled)
+        #expect(try isClose(frame(fixture).origin, CGPoint(x: rail.minX, y: rail.maxY + FileIslandCoupling.gap)))
+        #expect(try isClose(#require(fixture.islands.favoritesCoupledFrame).origin, frame(fixture).origin))
+
+        let moved = rail.offsetBy(dx: -300, dy: 60)
+        fixture.window.controlIsland.railFrame = moved
+        fixture.window.controlIsland.railLayoutFrame = moved
+        #expect(try isClose(frame(fixture).origin, CGPoint(x: moved.minX, y: moved.maxY + FileIslandCoupling.gap)))
+    }
+
+    @Test
+    func `Coupled, it resists a short pull, then pops free under the pointer`() throws {
+        let fixture = try coupledFixture()
+        let home = try frame(fixture).origin
+
+        drag(fixture, from: home, by: CGSize(width: -20, height: 10))
+        #expect(fixture.islands.favoritesAreCoupled, "a short pull leaves it coupled")
+        #expect(abs(fixture.islands.favoritesPull.width + 20 * FileIslandCoupling.resistance) < 0.01)
+        #expect(abs(fixture.islands.favoritesPull.height - 10 * FileIslandCoupling.resistance) < 0.01)
+        #expect(try isClose(frame(fixture).origin, CGPoint(x: home.x - 20 * FileIslandCoupling.resistance, y: home.y + 10 * FileIslandCoupling.resistance)))
+
+        letGo(fixture)
+        #expect(fixture.islands.favoritesPull == .zero)
+        #expect(fixture.islands.favoritesAreCoupled)
+        #expect(try isClose(frame(fixture).origin, home), "let go, it springs back")
+
+        drag(fixture, from: home, by: CGSize(width: -120, height: 90))
+        #expect(!fixture.islands.favoritesAreCoupled, "past the break distance it is free")
+        #expect(fixture.islands.favoritesPull == .zero)
+        #expect(try isClose(frame(fixture).origin, CGPoint(x: home.x - 120, y: home.y + 90)))
+        #expect(!fixture.islands.favoritesCoupleOnRelease)
+    }
+
+    @Test
+    func `Dropped free it stays where it was put, islands that are away make room, and the place is kept`() throws {
+        let fixture = try coupledFixture()
+        _ = fixture.tab("Page")
+        let tabs = try #require(fixture.islands.island(fixture.space.id))
+        #expect(!fixture.islands.visibleIslands.contains { $0.id == tabs.id }, "the loose tabs' island is away")
+        let hidden = fixture.islands.fullFrame(of: tabs)
+        let spot = CGPoint(x: hidden.minX + 40, y: hidden.minY + 30)
+        let home = try frame(fixture).origin
+
+        drag(fixture, from: home, by: CGSize(width: spot.x - home.x, height: spot.y - home.y))
+        letGo(fixture)
+        #expect(!fixture.islands.favoritesAreCoupled)
+        #expect(try isClose(frame(fixture).origin, spot), "no island on screen is in its way")
+
+        // The rail moving does not take a free Favorites island along.
+        let moved = rail.offsetBy(dx: 200, dy: 100)
+        fixture.window.controlIsland.railFrame = moved
+        fixture.window.controlIsland.railLayoutFrame = moved
+        #expect(try isClose(frame(fixture).origin, spot))
+
+        // The island that was away made room for it, so the two are apart when it shows.
+        fixture.canvas.toggleFloatingTabs()
+        let shown = try #require(fixture.islands.island(fixture.space.id))
+        #expect(fixture.islands.visibleIslands.contains { $0.id == shown.id })
+        #expect(try !frame(fixture).intersects(fixture.islands.fullFrame(of: shown)))
+        #expect(try isClose(frame(fixture).origin, spot))
+        fixture.canvas.toggleFloatingTabs()
+        #expect(try isClose(frame(fixture).origin, spot))
+
+        let next = try IslandFixture(defaults: fixture.defaults)
+        next.window.controlIsland.railFrame = moved
+        next.window.controlIsland.railLayoutFrame = moved
+        try favorite(next.tab("Chat"), in: next)
+        try favorite(next.tab("Maps"), in: next)
+        #expect(!next.islands.favoritesAreCoupled)
+        #expect(try isClose(next.islands.fullFrame(of: favorites(next)).origin, spot), "the next window finds it there")
+    }
+
+    @Test
+    func `Dragged back to the seam under the rail it shows the coupling and couples on release`() throws {
+        let fixture = try coupledFixture()
+        let home = try frame(fixture).origin
+        drag(fixture, from: home, by: CGSize(width: 300, height: 200))
+        letGo(fixture)
+        #expect(!fixture.islands.favoritesAreCoupled)
+        let free = try frame(fixture).origin
+
+        // Beside the rail it only stands there.
+        drag(fixture, from: free, by: CGSize(width: rail.maxX + 20 - free.x, height: rail.minY - free.y))
+        #expect(!fixture.islands.favoritesCoupleOnRelease)
+
+        // Near the seam, a little off, it would couple.
+        drag(fixture, from: free, by: CGSize(width: home.x - 6 - free.x, height: home.y + 14 - free.y))
+        #expect(fixture.islands.favoritesCoupleOnRelease)
+        #expect(try isClose(#require(fixture.islands.favoritesCoupledFrame).origin, home), "the preview is where it will settle")
+
+        letGo(fixture)
+        #expect(fixture.islands.favoritesAreCoupled)
+        #expect(!fixture.islands.favoritesCoupleOnRelease)
+        #expect(try isClose(frame(fixture).origin, home))
+
+        let next = try IslandFixture(defaults: fixture.defaults)
+        next.window.controlIsland.railFrame = rail
+        next.window.controlIsland.railLayoutFrame = rail
+        try favorite(next.tab("Chat"), in: next)
+        #expect(next.islands.favoritesAreCoupled, "coupled again for the next window")
+    }
+
+    @Test
+    func `The File Island rides under coupled favorites, and under the rail when they are dragged away`() throws {
+        let fixture = try coupledFixture()
+        let home = try frame(fixture)
+        #expect(FileIslandCoupling.cars(under: rail, among: fixture.islands.iconRails) == [home])
+
+        drag(fixture, from: home.origin, by: CGSize(width: 300, height: 200))
+        letGo(fixture)
+        #expect(FileIslandCoupling.cars(under: rail, among: fixture.islands.iconRails).isEmpty)
+
+        let free = try frame(fixture).origin
+        drag(fixture, from: free, by: CGSize(width: home.minX - free.x, height: home.minY - free.y))
+        letGo(fixture)
+        #expect(try FileIslandCoupling.cars(under: rail, among: fixture.islands.iconRails) == [frame(fixture)])
+    }
+
     @Test
     func `There is no Favorites island while no favorite has a tab`() throws {
         let fixture = try IslandFixture()

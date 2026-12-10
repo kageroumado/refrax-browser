@@ -32,6 +32,11 @@ struct IslandsLayer: View {
                             .opacity(edge != nil && reduceMotion ? 0 : 1)
                             .offset(x: shown.minX, y: shown.minY)
                     }
+                    if islands.favoritesCoupleOnRelease, let target = islands.favoritesCoupledFrame {
+                        IslandCouplingPreview(target: target, seam: FileIslandCoupling.seamFrame(below: windowState.controlIsland.railLayoutFrame))
+                            .zIndex(5)
+                            .transition(.opacity)
+                    }
                     if let ghost = islands.islandGhost {
                         IslandGhostView(ghost: ghost)
                             .frame(width: ghost.frame.width, height: ghost.frame.height)
@@ -89,6 +94,9 @@ struct IslandsLayer: View {
                 .animation(.easeOut(duration: 0.15), value: islands.filter)
                 .animation(.easeOut(duration: 0.15), value: islands.previewedTabID)
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.28), value: islands.favoritesAreAway)
+                .animation(reduceMotion ? nil : .interactiveSpring(duration: 0.2), value: islands.favoritesPull)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: islands.favoritesCoupleOnRelease)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: islands.favoritesAreCoupled)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .coordinateSpace(name: "islands")
                 .coordinateSpace(name: "floatingTabs")
@@ -288,6 +296,29 @@ struct IslandView: View {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+}
+
+/// Where a dragged Favorites island will couple under the control rail, as the File Island
+/// shows it: the place it will settle outlined in the accent color, and the seam glowing.
+private struct IslandCouplingPreview: View {
+    let target: CGRect
+    let seam: CGRect
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: ControlIslandPlacement.cornerRadius)
+                .strokeBorder(Color.appAccentColor.opacity(0.7), lineWidth: 1)
+                .frame(width: target.width, height: target.height)
+                .offset(x: target.minX, y: target.minY)
+            Capsule()
+                .fill(Color.appAccentColor)
+                .shadow(color: Color.appAccentColor.opacity(ControlIslandPlacement.highlightGlowOpacity), radius: ControlIslandPlacement.highlightGlowRadius)
+                .frame(width: seam.width, height: seam.height)
+                .offset(x: seam.minX, y: seam.minY)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
