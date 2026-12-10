@@ -439,6 +439,12 @@ final class IslandController {
         return frames
     }
 
+    /// The icon rails on screen, the Favorites island's among them: one standing under the
+    /// control rail is a car the File Island couples under (``FileIslandCoupling/cars(under:among:)``).
+    var iconRails: [CGRect] {
+        visibleIslands.filter(\.placement.iconsOnly).map(fullFrame(of:))
+    }
+
     /// Under the control rail's resting place, whether the rail is on screen or hidden past
     /// the window's edge: an icon rail put there stays there as the rail comes and goes.
     private func defaultRailPlacement(height: CGFloat) -> ControlIslandPlacement {

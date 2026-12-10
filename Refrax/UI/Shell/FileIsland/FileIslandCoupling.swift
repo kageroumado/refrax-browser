@@ -4,6 +4,10 @@ import CoreGraphics
 /// one. The rail's bottom edge places the File Island on every layout pass, so it follows as the
 /// rail grows or shrinks and never overlaps it; when the window has no room below the rail it
 /// compacts, and with no room even for that it waits beside the rail at the window's bottom.
+///
+/// An icon rail standing in the column under the rail, as the Favorites island does, is a car
+/// between the two: the train is the rail, then the cars, then the File Island under the last
+/// of them. Everything here that takes a `rail` takes the last car as well.
 nonisolated enum FileIslandCoupling {
     /// The space between the rail's bottom edge and the File Island's top.
     static let gap = ControlIslandPlacement.adjacentGap
@@ -22,6 +26,23 @@ nonisolated enum FileIslandCoupling {
         case compact
         /// No room under the rail: compact, beside it, at the window's bottom.
         case beside
+    }
+
+    /// The cars of the train under `rail`, top to bottom, out of the icon rails on the window:
+    /// each stands in the column of the car before it, reaches below it, and starts above where
+    /// the File Island's tallest column would end there, so the File Island under the last car
+    /// overlaps none of them. An icon rail in another column or farther down is no car.
+    static func cars(under rail: CGRect, among iconRails: [CGRect]) -> [CGRect] {
+        guard !rail.isEmpty else { return [] }
+        var cars: [CGRect] = []
+        var last = rail
+        for iconRail in iconRails.filter({ !$0.isEmpty }).sorted(by: { $0.minY < $1.minY }) {
+            guard iconRail.minX < last.maxX, iconRail.maxX > last.minX, iconRail.maxY > last.maxY,
+                  iconRail.minY < last.maxY + gap + FileIslandLayout.maximumHeight + gap else { continue }
+            cars.append(iconRail)
+            last = iconRail
+        }
+        return cars
     }
 
     /// The height free under `rail`: from the gap below it to the window's bottom margin.

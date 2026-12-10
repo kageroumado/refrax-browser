@@ -275,6 +275,152 @@ struct FileIslandTests {
         #expect(seam.minX > rail.minX && seam.maxX < rail.maxX)
     }
 
+    // MARK: - The train: the rail, the icon rails under it, the File Island
+
+    /// An icon rail of `rows` favorites a gap under `car`, where the Favorites island stands.
+    private func iconRail(under car: CGRect, rows: Int = 6) -> CGRect {
+        CGRect(x: car.minX, y: car.maxY + FileIslandCoupling.gap, width: car.width, height: IslandGeometry(iconsOnly: true).contentHeight(rows: rows))
+    }
+
+    /// The File Island's frame coupled under the last car of the train under `rail`, with `files` on it.
+    private func coupledFrame(under rail: CGRect, among iconRails: [CGRect], files: Int = 3) -> CGRect {
+        let car = FileIslandCoupling.cars(under: rail, among: iconRails).last ?? rail
+        let fit = FileIslandCoupling.fit(below: car, in: area, showsDropCell: false)
+        let height: CGFloat = switch fit {
+        case let .full(limit): FileIslandLayout.height(downloads: min(files, limit), shelf: 0, showsDropCell: false)
+        case .compact, .beside: FileIslandLayout.compactHeight
+        }
+        return FileIslandCoupling.frame(for: fit, height: height, below: car, in: area)
+    }
+
+    @Test
+    func `with the Favorites island under the rail, the coupled island sits a gap under the favorites`() {
+        let rail = rail(height: 300)
+        let favorites = iconRail(under: rail)
+        #expect(FileIslandCoupling.cars(under: rail, among: [favorites]) == [favorites])
+
+        let frame = coupledFrame(under: rail, among: [favorites])
+        #expect(frame.minY == favorites.maxY + FileIslandCoupling.gap)
+        #expect(frame.minX == rail.minX)
+        #expect(frame.width == rail.width)
+        #expect(!frame.intersects(favorites))
+        #expect(!frame.intersects(rail))
+    }
+
+    @Test
+    func `with no favorites, or the favorites elsewhere, the coupled island sits under the rail`() {
+        let rail = rail(height: 300)
+        #expect(FileIslandCoupling.cars(under: rail, among: []).isEmpty)
+        #expect(coupledFrame(under: rail, among: []).minY == rail.maxY + FileIslandCoupling.gap)
+
+        let favorites = iconRail(under: rail)
+        let aside = favorites.offsetBy(dx: -favorites.width - FileIslandCoupling.gap, dy: 0)
+        let acrossTheWindow = favorites.offsetBy(dx: -(area.width - 200), dy: 0)
+        let atTheBottom = CGRect(x: rail.minX, y: area.maxY - ControlIslandPlacement.margin - favorites.height, width: rail.width, height: favorites.height)
+        let besideTheRail = favorites.offsetBy(dx: -favorites.width - FileIslandCoupling.gap, dy: -200)
+        for elsewhere in [aside, acrossTheWindow, atTheBottom, besideTheRail, .zero] {
+            #expect(FileIslandCoupling.cars(under: rail, among: [elsewhere]).isEmpty, "\(elsewhere) is no car")
+            let frame = coupledFrame(under: rail, among: [elsewhere], files: FileIslandLayout.maximumVisibleItems)
+            #expect(frame.minY == rail.maxY + FileIslandCoupling.gap)
+            #expect(!frame.intersects(elsewhere), "\(frame) overlaps \(elsewhere)")
+        }
+        #expect(FileIslandCoupling.cars(under: .zero, among: [favorites]).isEmpty)
+    }
+
+    @Test
+    func `the coupled island follows the favorites as they grow and never overlaps a car`() {
+        let rail = rail(height: 300)
+        var previous = rail.maxY
+        for rows in 1 ... 24 {
+            let favorites = iconRail(under: rail, rows: rows)
+            let frame = coupledFrame(under: rail, among: [favorites], files: FileIslandLayout.maximumVisibleItems)
+            #expect(!frame.intersects(favorites), "\(rows) favorites: \(frame) overlaps \(favorites)")
+            #expect(!frame.intersects(rail), "\(rows) favorites: \(frame) overlaps the rail")
+            #expect(frame.maxY <= area.maxY - ControlIslandPlacement.margin, "\(rows) favorites: \(frame) leaves the window")
+            if frame.minX == favorites.minX {
+                #expect(frame.minY == favorites.maxY + FileIslandCoupling.gap)
+                #expect(frame.minY > previous)
+                previous = frame.minY
+            }
+        }
+    }
+
+    @Test
+    func `an icon rail anywhere the island could reach under the rail is a car, so the two never overlap`() {
+        let rail = rail(height: 300)
+        for drop in stride(from: CGFloat(-40), through: 700, by: 20) {
+            let favorites = CGRect(x: rail.minX + 10, y: rail.maxY + drop, width: rail.width, height: 172)
+            let frame = coupledFrame(under: rail, among: [favorites], files: FileIslandLayout.maximumVisibleItems)
+            #expect(!frame.intersects(favorites), "favorites \(drop) under the rail: \(frame) overlaps \(favorites)")
+            #expect(!frame.intersects(rail))
+        }
+        let far = CGRect(x: rail.minX, y: rail.maxY + FileIslandLayout.maximumHeight + FileIslandCoupling.gap * 2, width: rail.width, height: 172)
+        #expect(FileIslandCoupling.cars(under: rail, among: [far]).isEmpty, "out of the island's reach, it is no car")
+    }
+
+    @Test
+    func `with no room under the favorites the island compacts, then waits beside them`() {
+        let rail = rail(height: 300)
+        let room = area.maxY - ControlIslandPlacement.margin - rail.maxY - FileIslandCoupling.gap * 2
+        let cell = FileIslandLayout.cellSize
+        let fixed = FileIslandLayout.height(downloads: 0, shelf: 0, showsDropCell: false) + ControlIslandPlacement.sectionGap
+
+        let twoCells = CGRect(x: rail.minX, y: rail.maxY + FileIslandCoupling.gap, width: rail.width, height: room - fixed - cell * 2 - 1)
+        #expect(FileIslandCoupling.fit(below: twoCells, in: area, showsDropCell: false) == .full(limit: 2))
+
+        let tight = CGRect(x: rail.minX, y: rail.maxY + FileIslandCoupling.gap, width: rail.width, height: room - FileIslandLayout.compactHeight - 0.5)
+        #expect(FileIslandCoupling.fit(below: tight, in: area, showsDropCell: false) == .compact)
+        let compact = coupledFrame(under: rail, among: [tight])
+        #expect(compact.minY == tight.maxY + FileIslandCoupling.gap)
+        #expect(compact.maxY <= area.maxY - ControlIslandPlacement.margin)
+
+        let full = CGRect(x: rail.minX, y: rail.maxY + FileIslandCoupling.gap, width: rail.width, height: room)
+        #expect(FileIslandCoupling.fit(below: full, in: area, showsDropCell: false) == .beside)
+        let beside = coupledFrame(under: rail, among: [full])
+        #expect(beside.maxX == full.minX - FileIslandCoupling.gap)
+        #expect(beside.maxY == area.maxY - ControlIslandPlacement.margin)
+        #expect(!beside.intersects(full))
+        #expect(!beside.intersects(rail))
+    }
+
+    @Test
+    func `a second icon rail under the favorites is the last car, in any order`() {
+        let rail = rail(height: 200)
+        let favorites = iconRail(under: rail, rows: 4)
+        let second = iconRail(under: favorites, rows: 3)
+        #expect(FileIslandCoupling.cars(under: rail, among: [second, favorites]) == [favorites, second])
+        let frame = coupledFrame(under: rail, among: [second, favorites])
+        #expect(frame.minY == second.maxY + FileIslandCoupling.gap)
+        #expect(!frame.intersects(second))
+        #expect(!frame.intersects(favorites))
+    }
+
+    @Test
+    func `an island dropped at the seam under the last car couples`() {
+        let rail = rail(height: 300)
+        let favorites = iconRail(under: rail)
+        let car = FileIslandCoupling.cars(under: rail, among: [favorites]).last ?? rail
+        let height = FileIslandLayout.height(downloads: 0, shelf: 2, showsDropCell: false)
+        let underFavorites = CGRect(x: favorites.minX - 6, y: favorites.maxY + 20, width: favorites.width, height: height)
+        #expect(FileIslandCoupling.isAtSeam(underFavorites, rail: car))
+        let onFavorites = CGRect(x: rail.minX, y: rail.maxY + FileIslandCoupling.gap, width: rail.width, height: height)
+        #expect(!FileIslandCoupling.isAtSeam(onFavorites, rail: car), "the seam under the rail is taken by the favorites")
+        let seam = FileIslandCoupling.seamFrame(below: car)
+        #expect(seam.minY > favorites.maxY)
+        #expect(seam.maxY < favorites.maxY + FileIslandCoupling.gap)
+    }
+
+    @Test
+    func `the tallest column holds every cell, the drop cell, and the gap`() {
+        let most = FileIslandLayout.maximumVisibleItems
+        for downloads in 0 ... most {
+            for dropCell in [false, true] {
+                let height = FileIslandLayout.height(downloads: downloads, shelf: most - downloads, showsDropCell: dropCell)
+                #expect(height <= FileIslandLayout.maximumHeight)
+            }
+        }
+    }
+
     @Test @MainActor
     func `the pointer near a coupled island wakes the rail`() {
         let state = ControlIslandState(defaults: nil, configuration: ControlIslandConfiguration(defaults: nil))

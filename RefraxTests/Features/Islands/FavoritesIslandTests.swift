@@ -68,6 +68,33 @@ struct FavoritesIslandTests {
     }
 
     @Test
+    func `Under the rail it is a car of the train the File Island couples under`() throws {
+        let fixture = try IslandFixture()
+        let rail = CGRect(x: 8, y: 8, width: ControlIslandPlacement.railWidth, height: 300)
+        fixture.window.controlIsland.railFrame = rail
+        fixture.window.controlIsland.railLayoutFrame = rail
+        #expect(fixture.islands.iconRails.isEmpty)
+
+        try favorite(fixture.tab("Mail"), in: fixture)
+        try favorite(fixture.tab("News"), in: fixture)
+
+        let frame = try fixture.islands.fullFrame(of: favorites(fixture))
+        #expect(abs(frame.minX - rail.minX) < 0.001)
+        #expect(abs(frame.minY - (rail.maxY + FileIslandCoupling.gap)) < 0.001)
+        #expect(fixture.islands.iconRails == [frame])
+        #expect(FileIslandCoupling.cars(under: rail, among: fixture.islands.iconRails) == [frame])
+
+        // Moved to the window's other side, it is no car: the File Island couples under the rail.
+        fixture.islands.moveIsland(Island.favoritesID, to: CGPoint(x: fixture.bounds.maxX - 100, y: 400))
+        fixture.islands.endIslandMove(keeping: Island.favoritesID)
+        #expect(FileIslandCoupling.cars(under: rail, among: fixture.islands.iconRails).isEmpty)
+
+        // Shown with titles it is no icon rail, and so no car.
+        fixture.islands.setIconsOnly(false, for: Island.favoritesID)
+        #expect(fixture.islands.iconRails.isEmpty)
+    }
+
+    @Test
     func `There is no Favorites island while no favorite has a tab`() throws {
         let fixture = try IslandFixture()
         _ = fixture.tab("Mail")
