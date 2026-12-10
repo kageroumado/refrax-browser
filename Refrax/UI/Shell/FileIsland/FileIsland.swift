@@ -105,10 +105,19 @@ struct FileIsland: View {
         couplingRail.map(lastCar(under:))
     }
 
-    /// Coupled right under the rail, the island hides and returns with it; under another car it
-    /// stays on screen with that car.
+    /// Coupled right under the rail, the island hides and returns with it. Under the Favorites
+    /// island it does as the favorites do, and under any other car it stays on screen.
     private var hidesWithRail: Bool {
-        couplingRail.map { cars(under: $0).isEmpty } ?? false
+        guard let rail = couplingRail else { return false }
+        let cars = cars(under: rail)
+        return cars.isEmpty || (cars.count == 1 && windowState.islandController?.favoritesHideWithRail == true)
+    }
+
+    /// Away past the edge with the rail, or with the Favorites island it is coupled under.
+    private var isAwayWithRail: Bool {
+        guard let rail = couplingRail else { return false }
+        let cars = cars(under: rail)
+        return cars.isEmpty ? self.rail.isHiddenAtEdge : cars.count == 1 && windowState.islandController?.favoritesAreAway == true
     }
 
     private var couplingFit: FileIslandCoupling.Fit? {
@@ -175,7 +184,7 @@ struct FileIsland: View {
 
     private var isHiddenAtEdge: Bool {
         guard isShown else { return false }
-        return couplingRail == nil ? state.isHiddenAtEdge : hidesWithRail && rail.isHiddenAtEdge
+        return couplingRail == nil ? state.isHiddenAtEdge : isAwayWithRail
     }
 
     /// The edge the island is away past: its own, or the rail's while coupled.

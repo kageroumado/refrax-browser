@@ -23,9 +23,14 @@ struct IslandsLayer: View {
                     FloatingDockLayer(area: bounds)
                     ForEach(islands.visibleIslands) { island in
                         let frame = islands.fullFrame(of: island)
+                        // The Favorites island away with the rail: past the window's edge, or
+                        // faded in place under Reduce Motion.
+                        let edge = island.isFavorites && islands.favoritesAreAway ? windowState.controlIsland.hiddenEdge : nil
+                        let shown = edge.flatMap { reduceMotion ? nil : ControlIslandPlacement.hiddenFrame(for: frame, at: $0, in: bounds) } ?? frame
                         IslandView(island: island)
                             .frame(width: frame.width, height: frame.height)
-                            .offset(x: frame.minX, y: frame.minY)
+                            .opacity(edge != nil && reduceMotion ? 0 : 1)
+                            .offset(x: shown.minX, y: shown.minY)
                     }
                     if let ghost = islands.islandGhost {
                         IslandGhostView(ghost: ghost)
@@ -83,6 +88,7 @@ struct IslandsLayer: View {
                 .animation(.easeOut(duration: 0.2), value: islands.startHintIsland?.id)
                 .animation(.easeOut(duration: 0.15), value: islands.filter)
                 .animation(.easeOut(duration: 0.15), value: islands.previewedTabID)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.28), value: islands.favoritesAreAway)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .coordinateSpace(name: "islands")
                 .coordinateSpace(name: "floatingTabs")
@@ -94,6 +100,11 @@ struct IslandsLayer: View {
         .windowContainerShape()
         .ignoresSafeArea()
         .environment(\.colorScheme, settings.theme.colorScheme ?? colorScheme)
+        // Hiding with the rail, the Favorites island is its companion: the pointer near it keeps
+        // the rail, and the edge beside it brings both back.
+        .onChange(of: islands.favoritesHideWithRail ? islands.favoritesCar ?? .zero : .zero, initial: true) { _, frame in
+            windowState.controlIsland.favoritesCompanionFrame = frame
+        }
         .onChange(of: windowState.activeSpaceID) { canvas.floatingSpaceChanged() }
         .onChange(of: windowState.isSpaceLocked) { canvas.dismissFloatingTabs() }
         // The lens takes the keyboard; islands latched open stay beside it.
@@ -137,9 +148,15 @@ struct IslandView: View {
                     .clipShape(shape)
                     // Links, files, text, and rows from other windows land on the row under the pointer.
                     .onDrop(of: IslandPasteboard.dropTypes, delegate: IslandDropDelegate(islandID: island.id, islands: islands))
-                    // Empty glass moves the island within the browser.
+                    // Empty glass moves the island within the browser; the Favorites island's
+                    // has its own menu, as the rail's has.
                     .background {
                         IslandDragSurface(islandID: island.id)
+                            .contextMenu {
+                                if island.isFavorites {
+                                    FavoritesIslandContextMenu(island: island)
+                                }
+                            }
                     }
                     // The Control Island's glass: the window's tint under regular glass, the same
                     // on every island; the rows inside are concentric with the island's corner.

@@ -445,6 +445,44 @@ final class IslandController {
         visibleIslands.filter(\.placement.iconsOnly).map(fullFrame(of:))
     }
 
+    // MARK: - Hiding at the Edge
+
+    /// The Favorites island's frame while it is the first car under the control rail, where it
+    /// can hide and return with the rail; nil while it stands elsewhere or shows titles.
+    var favoritesCar: CGRect? {
+        guard let island = visibleIslands.first(where: \.isFavorites), island.placement.iconsOnly else { return nil }
+        let frame = fullFrame(of: island)
+        return FileIslandCoupling.cars(under: windowState.controlIsland.railLayoutFrame, among: iconRails).first == frame ? frame : nil
+    }
+
+    /// The Favorites island leaves and returns with the rail: Hide at the Edge is on for both,
+    /// and the favorites stand right under the rail.
+    var favoritesHideWithRail: Bool {
+        let controls = windowState.controlIsland
+        return controls.configuration.favoritesHideAtEdge && controls.hiddenEdge != nil && favoritesCar != nil
+    }
+
+    /// The Favorites island is away past the window's edge with the rail. The reveal brings it
+    /// back with the other islands, and so does a row or an island on its way.
+    var favoritesAreAway: Bool {
+        windowState.controlIsland.isHiddenAtEdge && !isRevealed && draggedTabID == nil && draggedIslandID == nil && favoritesHideWithRail
+    }
+
+    func setFavoritesHideAtEdge(_ hides: Bool) {
+        windowState.controlIsland.configuration.setFavoritesHideAtEdge(hides)
+    }
+
+    /// Puts the Favorites island back where it first stood: under the control rail.
+    func resetFavoritesPosition() {
+        guard let index = islands.firstIndex(where: \.isFavorites) else { return }
+        islands[index].placement.x = 0
+        islands[index].placement.y = 0
+        islands[index].placement.railPlacement = nil
+        state.islands[Island.favoritesID] = islands[index].placement
+        resolveOverlaps()
+        persist()
+    }
+
     /// Under the control rail's resting place, whether the rail is on screen or hidden past
     /// the window's edge: an icon rail put there stays there as the rail comes and goes.
     private func defaultRailPlacement(height: CGFloat) -> ControlIslandPlacement {
@@ -511,7 +549,9 @@ final class IslandController {
     /// Where the islands layer takes clicks and drops: every island on screen, its pill's room
     /// included, and the filter's word. Everywhere else they reach the page.
     var hitFrames: [CGRect] {
-        visibleIslands.map(fullFrame(of:)) + [filterBadgeFrame].compactMap(\.self)
+        // Favorites away with the rail take no clicks.
+        let away = favoritesAreAway
+        return visibleIslands.filter { !($0.isFavorites && away) }.map(fullFrame(of:)) + [filterBadgeFrame].compactMap(\.self)
     }
 
     /// The pointer moved over the page: the island it is near shows its header.
