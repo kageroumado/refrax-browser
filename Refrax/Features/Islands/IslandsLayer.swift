@@ -94,6 +94,7 @@ struct IslandsLayer: View {
                 .animation(.easeOut(duration: 0.15), value: islands.filter)
                 .animation(.easeOut(duration: 0.15), value: islands.previewedTabID)
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.28), value: islands.favoritesAreAway)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: islands.showsFavoritesGrip)
                 .animation(reduceMotion ? nil : .interactiveSpring(duration: 0.2), value: islands.favoritesPull)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: islands.favoritesCoupleOnRelease)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: islands.favoritesAreCoupled)
@@ -149,37 +150,44 @@ struct IslandView: View {
                     IslandHeader(island: island)
                         .frame(width: fullFrame.width, height: IslandGeometry.headerHeight)
                 }
-                rows
-                    .padding(.vertical, IslandGeometry.padding)
-                    .padding(.horizontal, geometry.horizontalPadding)
-                    .frame(width: frame.width, height: frame.height, alignment: .top)
-                    .clipShape(shape)
-                    // Links, files, text, and rows from other windows land on the row under the pointer.
-                    .onDrop(of: IslandPasteboard.dropTypes, delegate: IslandDropDelegate(islandID: island.id, islands: islands))
-                    // Empty glass moves the island within the browser; the Favorites island's
-                    // has its own menu, as the rail's has.
-                    .background {
-                        IslandDragSurface(islandID: island.id)
-                            .contextMenu {
-                                if island.isFavorites {
-                                    FavoritesIslandContextMenu(island: island)
-                                }
+                VStack(spacing: 0) {
+                    rows
+                    // The grip closes the Favorites icon rail; the glass under it moves the island.
+                    if geometry.gripHeight > 0 {
+                        IslandGrip(isResting: islands.favoritesGripRests)
+                            .frame(height: geometry.gripHeight)
+                    }
+                }
+                .padding(.vertical, IslandGeometry.padding)
+                .padding(.horizontal, geometry.horizontalPadding)
+                .frame(width: frame.width, height: frame.height, alignment: .top)
+                .clipShape(shape)
+                // Links, files, text, and rows from other windows land on the row under the pointer.
+                .onDrop(of: IslandPasteboard.dropTypes, delegate: IslandDropDelegate(islandID: island.id, islands: islands))
+                // Empty glass moves the island within the browser; the Favorites island's
+                // has its own menu, as the rail's has.
+                .background {
+                    IslandDragSurface(islandID: island.id)
+                        .contextMenu {
+                            if island.isFavorites {
+                                FavoritesIslandContextMenu(island: island)
                             }
-                    }
-                    // The Control Island's glass: the window's tint under regular glass, the same
-                    // on every island; the rows inside are concentric with the island's corner.
-                    .windowGlassSurface(tint: windowState.controlIslandTint)
-                    .containerShape(.rect(cornerRadius: WindowCorner.radius))
-                    .overlay(alignment: .topLeading) {
-                        if let drop = islands.drop, drop.island == island.id, drop.joins == nil {
-                            Capsule()
-                                .fill(Color.appAccentColor)
-                                .frame(width: frame.width - 2 * geometry.horizontalPadding, height: IslandGeometry.insertionLineHeight)
-                                .offset(x: geometry.horizontalPadding, y: insertionLineY(drop.row))
-                                .allowsHitTesting(false)
                         }
+                }
+                // The Control Island's glass: the window's tint under regular glass, the same
+                // on every island; the rows inside are concentric with the island's corner.
+                .windowGlassSurface(tint: windowState.controlIslandTint)
+                .containerShape(.rect(cornerRadius: WindowCorner.radius))
+                .overlay(alignment: .topLeading) {
+                    if let drop = islands.drop, drop.island == island.id, drop.joins == nil {
+                        Capsule()
+                            .fill(Color.appAccentColor)
+                            .frame(width: frame.width - 2 * geometry.horizontalPadding, height: IslandGeometry.insertionLineHeight)
+                            .offset(x: geometry.horizontalPadding, y: insertionLineY(drop.row))
+                            .allowsHitTesting(false)
                     }
-                    .offset(x: frame.minX - fullFrame.minX)
+                }
+                .offset(x: frame.minX - fullFrame.minX)
             }
             .frame(width: fullFrame.width, height: fullFrame.height, alignment: .bottomLeading)
         }
@@ -296,6 +304,37 @@ struct IslandView: View {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+}
+
+/// The control rail's 3 × 2 dot grip, closing the Favorites icon rail. It fades with the rail's
+/// glass at rest. It takes no pointer: the island's glass under it moves the island and holds
+/// its menu.
+private struct IslandGrip: View {
+    let isResting: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private typealias Placement = ControlIslandPlacement
+
+    var body: some View {
+        Grid(horizontalSpacing: Placement.gripDotSpacing, verticalSpacing: Placement.gripDotSpacing) {
+            ForEach(0 ..< Placement.gripRows, id: \.self) { _ in
+                GridRow {
+                    ForEach(0 ..< Placement.gripColumns, id: \.self) { _ in
+                        Circle()
+                            .fill(.secondary)
+                            .frame(width: Placement.gripDot, height: Placement.gripDot)
+                    }
+                }
+            }
+        }
+        .frame(width: Placement.gripSize.width, height: Placement.gripSize.height)
+        .opacity(isResting ? 0 : 1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: isResting)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

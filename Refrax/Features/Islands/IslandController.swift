@@ -364,7 +364,14 @@ final class IslandController {
     }
 
     func geometry(for island: Island) -> IslandGeometry {
-        IslandGeometry(iconsOnly: island.placement.iconsOnly, gapRows: island.layout.pinnedGapRows)
+        geometry(for: island, grip: island.isFavorites && showsFavoritesGrip)
+    }
+
+    private func geometry(for island: Island, grip: Bool) -> IslandGeometry {
+        IslandGeometry(
+            iconsOnly: island.placement.iconsOnly, gapRows: island.layout.pinnedGapRows,
+            gripHeight: grip ? ControlIslandPlacement.rowHeight : 0,
+        )
     }
 
     /// The loose tabs' island the one-time hint stands beside: while the space has no island
@@ -426,6 +433,12 @@ final class IslandController {
     }
 
     private var iconRailFrames: [UUID: CGRect] {
+        iconRailFrames(favoritesGrip: showsFavoritesGrip)
+    }
+
+    /// The icon rails' frames, with the Favorites island at the height it has with or without
+    /// its grip.
+    private func iconRailFrames(favoritesGrip: Bool) -> [UUID: CGRect] {
         guard !bounds.isEmpty else { return [:] }
         // An icon rail keeps clear of what is on screen, so it stays where it was put while the
         // islands of titles are away.
@@ -436,7 +449,7 @@ final class IslandController {
         }
         var frames: [UUID: CGRect] = [:]
         for island in islands where island.placement.iconsOnly {
-            let geometry = geometry(for: island)
+            let geometry = geometry(for: island, grip: island.isFavorites && favoritesGrip)
             let height = geometry.size(rows: island.rows.count, in: bounds.size).height + island.headerReserve
             let placement = island.placement.railPlacement ?? defaultRailPlacement(height: height)
             var frame = draggedIslandID == island.id ? placement.railFrame(in: bounds, height: height)
@@ -472,6 +485,27 @@ final class IslandController {
         guard let island = island(Island.favoritesID), island.placement.iconsOnly, !windowState.controlIsland.railLayoutFrame.isEmpty else { return nil }
         let height = geometry(for: island).size(rows: island.rows.count, in: bounds.size).height
         return defaultRailPlacement(height: height).railFrame(in: bounds, height: height)
+    }
+
+    /// The Favorites icon rail ends in the grip the control rail and the File Island end in,
+    /// while it is the last car of a train or stands alone. With a car under it, the File
+    /// Island or another icon rail, it is in the middle of the train and has none.
+    var showsFavoritesGrip: Bool {
+        guard let island = island(Island.favoritesID), island.placement.iconsOnly else { return false }
+        // Read at the height it has with the grip, so the answer does not turn on itself.
+        let frames = iconRailFrames(favoritesGrip: true)
+        guard let own = frames[island.id] else { return true }
+        let shown = visibleIslands.filter(\.placement.iconsOnly).compactMap { frames[$0.id] }
+        let cars = FileIslandCoupling.cars(under: windowState.controlIsland.railLayoutFrame, among: shown)
+        guard let place = cars.firstIndex(of: own) else { return true }
+        return place == cars.count - 1 && !windowState.fileIsland.ridesTrain
+    }
+
+    /// The grip fades with the control rail's glass at rest, and returns with the pointer near
+    /// the rail or the island.
+    var favoritesGripRests: Bool {
+        let controls = windowState.controlIsland
+        return controls.configuration.restsWhenIdle && controls.isQuiet && !showsHeader(of: Island.favoritesID)
     }
 
     // MARK: - Hiding at the Edge

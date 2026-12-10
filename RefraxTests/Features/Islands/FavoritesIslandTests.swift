@@ -248,6 +248,63 @@ struct FavoritesIslandTests {
         #expect(try FileIslandCoupling.cars(under: rail, among: fixture.islands.iconRails) == [frame(fixture)])
     }
 
+    // MARK: - The grip
+
+    @Test
+    func `As the last car or alone it ends in a grip, a control row under its rows`() throws {
+        let fixture = try coupledFixture()
+        let island = try favorites(fixture)
+        #expect(fixture.islands.showsFavoritesGrip)
+        let rows = IslandGeometry(iconsOnly: true).contentHeight(rows: island.rows.count)
+        #expect(fixture.islands.geometry(for: island).gripHeight == ControlIslandPlacement.rowHeight)
+        #expect(try frame(fixture).height == rows + ControlIslandPlacement.rowHeight)
+
+        // Free, away from the rail, it keeps it, whatever the File Island does.
+        let home = try frame(fixture).origin
+        drag(fixture, from: home, by: CGSize(width: 300, height: 200))
+        letGo(fixture)
+        fixture.window.fileIsland.ridesTrain = true
+        #expect(fixture.islands.showsFavoritesGrip)
+
+        // With titles it has a header to move it by, and no grip.
+        fixture.islands.setIconsOnly(false, for: Island.favoritesID)
+        #expect(!fixture.islands.showsFavoritesGrip)
+        #expect(try fixture.islands.geometry(for: favorites(fixture)).gripHeight == 0)
+    }
+
+    @Test
+    func `With the File Island coupled under it, it is in the middle of the train and has no grip`() throws {
+        let fixture = try coupledFixture()
+        let island = try favorites(fixture)
+        let last = try frame(fixture)
+
+        fixture.window.fileIsland.ridesTrain = true
+        #expect(!fixture.islands.showsFavoritesGrip)
+        let middle = try frame(fixture)
+        #expect(isClose(middle.origin, last.origin), "its top stays under the rail")
+        #expect(middle.height == IslandGeometry(iconsOnly: true).contentHeight(rows: island.rows.count))
+        #expect(FileIslandCoupling.cars(under: rail, among: fixture.islands.iconRails) == [middle], "the File Island follows its shorter end")
+
+        fixture.window.fileIsland.ridesTrain = false
+        #expect(fixture.islands.showsFavoritesGrip, "the File Island gone, it is the last car again")
+        #expect(try frame(fixture).height == last.height)
+    }
+
+    @Test
+    func `The grip rests with the rail's glass and returns with the pointer near the island`() throws {
+        let fixture = try coupledFixture()
+        let controls = fixture.window.controlIsland
+        controls.hitRegions = [rail]
+        #expect(!fixture.islands.favoritesGripRests)
+
+        _ = controls.tracksPointer(CGPoint(x: 1_300, y: 900))
+        #expect(controls.isQuiet)
+        #expect(fixture.islands.favoritesGripRests)
+
+        fixture.islands.setHovered(Island.favoritesID, true)
+        #expect(!fixture.islands.favoritesGripRests)
+    }
+
     @Test
     func `There is no Favorites island while no favorite has a tab`() throws {
         let fixture = try IslandFixture()

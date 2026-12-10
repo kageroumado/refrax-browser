@@ -266,6 +266,7 @@ struct FileIsland: View {
         }
         .onChange(of: hidesWithRail && isShown ? frame : .zero, initial: true) { _, frame in rail.companionFrame = frame }
         .onChange(of: hidesWithRail && state.isEngaged, initial: true) { _, engaged in rail.companionIsEngaged = engaged }
+        .onChange(of: couplingRail != nil && isShown, initial: true) { _, rides in state.ridesTrain = rides }
         .onChange(of: hiddenEdge, initial: true) { _, edge in state.hiddenEdge = edge }
         .onChange(of: revealStrip, initial: true) { _, strip in state.revealStrip = strip }
         .onChange(of: isDraggingIsland) { _, dragging in
@@ -314,6 +315,7 @@ struct FileIsland: View {
             state.isDragging = false
             state.setDrop(.none)
             state.couplesOnRelease = false
+            state.ridesTrain = false
             rail.companionFrame = .zero
             rail.companionIsEngaged = false
             dragOrigin = nil
