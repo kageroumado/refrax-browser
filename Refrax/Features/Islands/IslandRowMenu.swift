@@ -75,7 +75,10 @@ struct IslandRowMenu {
                 .action("island.archive"),
             ],
             [.action("tab.island.new"), .action("island.moveTo"), .action("tab.moveToSpace"), .action("island.leave")],
-            [.action("favorites.titles"), .action("favorites.keep"), .action("favorites.all")],
+            [
+                .action("favorites.titles"), .action("favorites.keep"), .action("favorites.hideAtEdge"), .action("favorites.resetPosition"),
+                .action("favorites.all"),
+            ],
             [
                 .submenu(id: "more", title: "More", symbol: "ellipsis.circle", actions: [
                     "tab.unread", "page.find", "tab.muteOthers", "tab.dock.leading", "tab.dock.trailing",
@@ -122,23 +125,9 @@ struct IslandRowMenu {
         return actions
     }
 
-    /// The favorites island's own options, on its rows' menus: its icon rail has no header to
-    /// hold them.
+    /// The favorites island's own options, on its rows' menus as on its own.
     private func favoritesIslandActions() -> [MenuAction] {
-        let islands = islands
-        let id = island.id
-        let windowState = windowState
-        return [
-            MenuAction(
-                "favorites.titles", island.placement.iconsOnly ? "Show Favorites with Titles" : "Show Favorites as Icons",
-                symbol: island.placement.iconsOnly ? "list.bullet" : "square.grid.2x2", group: .island,
-            ) { islands.toggleIconsOnly(id) },
-            MenuAction(
-                "favorites.keep", "Keep Favorites on Screen", symbol: "eye", group: .island,
-                state: island.placement.isPinned ? .on : .off,
-            ) { islands.togglePin(id) },
-            MenuAction("favorites.all", "All Favorites", symbol: "star", group: .island) { windowState.showDetailTray(.favorites) },
-        ]
+        FavoritesIslandMenu(island: island, islands: islands, windowState: windowState).actions()
     }
 
     /// What several chosen rows can do together, a new island first.

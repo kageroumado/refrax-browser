@@ -11,6 +11,7 @@ final class ControlIslandConfiguration {
     static let tintKey = "controlIsland.tintsWithSpaceColor"
     static let edgeHidingKey = "controlIsland.hidesAtEdge"
     static let fileIslandEdgeHidingKey = "fileIsland.hidesAtEdge"
+    static let favoritesEdgeHidingKey = "islands.favoritesHideAtEdge"
 
     private(set) var items: [ControlIslandItemPreference]
     private(set) var avoidsPageControls: Bool
@@ -24,6 +25,9 @@ final class ControlIslandConfiguration {
     /// Snapped to the window's left or right edge, the File Island slides past it while nothing
     /// on it needs attention, and returns when the pointer reaches that edge or a file arrives.
     private(set) var fileIslandHidesAtEdge: Bool
+    /// Standing under the rail, the Favorites island slides past the window's edge and returns
+    /// with it. Off, it stays on screen as the rail hides.
+    private(set) var favoritesHideAtEdge: Bool
     @ObservationIgnored private let defaults: UserDefaults?
 
     static var defaultItems: [ControlIslandItemPreference] {
@@ -37,6 +41,7 @@ final class ControlIslandConfiguration {
         self.tintsWithSpaceColor = defaults?.object(forKey: Self.tintKey) as? Bool ?? true
         self.hidesAtEdge = defaults?.object(forKey: Self.edgeHidingKey) as? Bool ?? false
         self.fileIslandHidesAtEdge = defaults?.object(forKey: Self.fileIslandEdgeHidingKey) as? Bool ?? true
+        self.favoritesHideAtEdge = defaults?.object(forKey: Self.favoritesEdgeHidingKey) as? Bool ?? false
         let records = defaults?.data(forKey: Self.storageKey)
             .flatMap { try? JSONDecoder().decode([StoredItem].self, from: $0) } ?? []
         let known = records.compactMap { record in
@@ -79,6 +84,11 @@ final class ControlIslandConfiguration {
     func setFileIslandHidesAtEdge(_ hides: Bool) {
         fileIslandHidesAtEdge = hides
         defaults?.set(hides, forKey: Self.fileIslandEdgeHidingKey)
+    }
+
+    func setFavoritesHideAtEdge(_ hides: Bool) {
+        favoritesHideAtEdge = hides
+        defaults?.set(hides, forKey: Self.favoritesEdgeHidingKey)
     }
 
     private func saveItems() {

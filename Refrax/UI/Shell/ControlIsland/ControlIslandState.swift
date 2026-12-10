@@ -29,6 +29,14 @@ final class ControlIslandState {
     /// near the rail, the edge beside it brings the rail back, and the rail stays on screen while
     /// the island is in use, so the two hide and return together.
     var companionFrame: CGRect = .zero
+    /// The Favorites island while it stands under the rail and hides with it, zero otherwise:
+    /// a companion as the coupled File Island is.
+    var favoritesCompanionFrame: CGRect = .zero
+    /// The islands under the rail that hide and return with it.
+    var companionFrames: [CGRect] {
+        [favoritesCompanionFrame, companionFrame].filter { !$0.isEmpty }
+    }
+
     @ObservationIgnored var companionIsEngaged = false
     /// Each visible control's frame in window content coordinates.
     private(set) var itemFrames: [ControlIslandItem: CGRect] = [:]
@@ -174,7 +182,7 @@ final class ControlIslandState {
         let phase = hoverPath.phase(at: point, regions: hitRegions, now: now)
         let reach = isQuiet ? Self.nearDistance : Self.farDistance
         let near = reachedEdge || phase != .outside
-            || (companionFrame.isEmpty || isHiddenAtEdge ? hitRegions : hitRegions + [companionFrame]).contains { $0.insetBy(dx: -reach, dy: -reach).contains(point) }
+            || (isHiddenAtEdge ? hitRegions : hitRegions + companionFrames).contains { $0.insetBy(dx: -reach, dy: -reach).contains(point) }
         setQuiet(!near)
         pointerIsNear = near
         if near {

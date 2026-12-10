@@ -19,8 +19,12 @@ final class FileIslandState {
     /// Where the island sits once it has been moved; until then it takes the bottom corner
     /// opposite the Control Island.
     var placement: ControlIslandPlacement?
-    /// Coupled under the Control Island: placed by the rail's bottom edge, moving and hiding with it.
+    /// Coupled under the Control Island: placed by the bottom edge of the rail, or of the last icon
+    /// rail standing under it, and moving with it.
     var isCoupled = false
+    /// Coupled and on the window: the last car of the train under the rail, so the car above it
+    /// puts its grip away.
+    var ridesTrain = false
     /// A drag would couple the island under the rail if released now.
     var couplesOnRelease = false
     var isHovered = false

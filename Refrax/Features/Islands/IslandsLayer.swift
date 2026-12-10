@@ -23,9 +23,19 @@ struct IslandsLayer: View {
                     FloatingDockLayer(area: bounds)
                     ForEach(islands.visibleIslands) { island in
                         let frame = islands.fullFrame(of: island)
+                        // The Favorites island away with the rail: past the window's edge, or
+                        // faded in place under Reduce Motion.
+                        let edge = island.isFavorites && islands.favoritesAreAway ? windowState.controlIsland.hiddenEdge : nil
+                        let shown = edge.flatMap { reduceMotion ? nil : ControlIslandPlacement.hiddenFrame(for: frame, at: $0, in: bounds) } ?? frame
                         IslandView(island: island)
                             .frame(width: frame.width, height: frame.height)
-                            .offset(x: frame.minX, y: frame.minY)
+                            .opacity(edge != nil && reduceMotion ? 0 : 1)
+                            .offset(x: shown.minX, y: shown.minY)
+                    }
+                    if islands.favoritesCoupleOnRelease, let target = islands.favoritesCoupledFrame {
+                        IslandCouplingPreview(target: target, seam: FileIslandCoupling.seamFrame(below: windowState.controlIsland.railLayoutFrame))
+                            .zIndex(5)
+                            .transition(.opacity)
                     }
                     if let ghost = islands.islandGhost {
                         IslandGhostView(ghost: ghost)
@@ -83,6 +93,11 @@ struct IslandsLayer: View {
                 .animation(.easeOut(duration: 0.2), value: islands.startHintIsland?.id)
                 .animation(.easeOut(duration: 0.15), value: islands.filter)
                 .animation(.easeOut(duration: 0.15), value: islands.previewedTabID)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.28), value: islands.favoritesAreAway)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: islands.showsFavoritesGrip)
+                .animation(reduceMotion ? nil : .interactiveSpring(duration: 0.2), value: islands.favoritesPull)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: islands.favoritesCoupleOnRelease)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: islands.favoritesAreCoupled)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .coordinateSpace(name: "islands")
                 .coordinateSpace(name: "floatingTabs")
@@ -94,6 +109,11 @@ struct IslandsLayer: View {
         .windowContainerShape()
         .ignoresSafeArea()
         .environment(\.colorScheme, settings.theme.colorScheme ?? colorScheme)
+        // Hiding with the rail, the Favorites island is its companion: the pointer near it keeps
+        // the rail, and the edge beside it brings both back.
+        .onChange(of: islands.favoritesHideWithRail ? islands.favoritesCar ?? .zero : .zero, initial: true) { _, frame in
+            windowState.controlIsland.favoritesCompanionFrame = frame
+        }
         .onChange(of: windowState.activeSpaceID) { canvas.floatingSpaceChanged() }
         .onChange(of: windowState.isSpaceLocked) { canvas.dismissFloatingTabs() }
         // The lens takes the keyboard; islands latched open stay beside it.
@@ -130,31 +150,44 @@ struct IslandView: View {
                     IslandHeader(island: island)
                         .frame(width: fullFrame.width, height: IslandGeometry.headerHeight)
                 }
-                rows
-                    .padding(.vertical, IslandGeometry.padding)
-                    .padding(.horizontal, geometry.horizontalPadding)
-                    .frame(width: frame.width, height: frame.height, alignment: .top)
-                    .clipShape(shape)
-                    // Links, files, text, and rows from other windows land on the row under the pointer.
-                    .onDrop(of: IslandPasteboard.dropTypes, delegate: IslandDropDelegate(islandID: island.id, islands: islands))
-                    // Empty glass moves the island within the browser.
-                    .background {
-                        IslandDragSurface(islandID: island.id)
+                VStack(spacing: 0) {
+                    rows
+                    // The grip closes the Favorites icon rail; the glass under it moves the island.
+                    if geometry.gripHeight > 0 {
+                        IslandGrip(isResting: islands.favoritesGripRests)
+                            .frame(height: geometry.gripHeight)
                     }
-                    // The Control Island's glass: the window's tint under regular glass, the same
-                    // on every island; the rows inside are concentric with the island's corner.
-                    .windowGlassSurface(tint: windowState.controlIslandTint)
-                    .containerShape(.rect(cornerRadius: WindowCorner.radius))
-                    .overlay(alignment: .topLeading) {
-                        if let drop = islands.drop, drop.island == island.id, drop.joins == nil {
-                            Capsule()
-                                .fill(Color.appAccentColor)
-                                .frame(width: frame.width - 2 * geometry.horizontalPadding, height: IslandGeometry.insertionLineHeight)
-                                .offset(x: geometry.horizontalPadding, y: insertionLineY(drop.row))
-                                .allowsHitTesting(false)
+                }
+                .padding(.vertical, IslandGeometry.padding)
+                .padding(.horizontal, geometry.horizontalPadding)
+                .frame(width: frame.width, height: frame.height, alignment: .top)
+                .clipShape(shape)
+                // Links, files, text, and rows from other windows land on the row under the pointer.
+                .onDrop(of: IslandPasteboard.dropTypes, delegate: IslandDropDelegate(islandID: island.id, islands: islands))
+                // Empty glass moves the island within the browser; the Favorites island's
+                // has its own menu, as the rail's has.
+                .background {
+                    IslandDragSurface(islandID: island.id)
+                        .contextMenu {
+                            if island.isFavorites {
+                                FavoritesIslandContextMenu(island: island)
+                            }
                         }
+                }
+                // The Control Island's glass: the window's tint under regular glass, the same
+                // on every island; the rows inside are concentric with the island's corner.
+                .windowGlassSurface(tint: windowState.controlIslandTint)
+                .containerShape(.rect(cornerRadius: WindowCorner.radius))
+                .overlay(alignment: .topLeading) {
+                    if let drop = islands.drop, drop.island == island.id, drop.joins == nil {
+                        Capsule()
+                            .fill(Color.appAccentColor)
+                            .frame(width: frame.width - 2 * geometry.horizontalPadding, height: IslandGeometry.insertionLineHeight)
+                            .offset(x: geometry.horizontalPadding, y: insertionLineY(drop.row))
+                            .allowsHitTesting(false)
                     }
-                    .offset(x: frame.minX - fullFrame.minX)
+                }
+                .offset(x: frame.minX - fullFrame.minX)
             }
             .frame(width: fullFrame.width, height: fullFrame.height, alignment: .bottomLeading)
         }
@@ -271,6 +304,60 @@ struct IslandView: View {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+}
+
+/// The control rail's 3 × 2 dot grip, closing the Favorites icon rail. It fades with the rail's
+/// glass at rest. It takes no pointer: the island's glass under it moves the island and holds
+/// its menu.
+private struct IslandGrip: View {
+    let isResting: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private typealias Placement = ControlIslandPlacement
+
+    var body: some View {
+        Grid(horizontalSpacing: Placement.gripDotSpacing, verticalSpacing: Placement.gripDotSpacing) {
+            ForEach(0 ..< Placement.gripRows, id: \.self) { _ in
+                GridRow {
+                    ForEach(0 ..< Placement.gripColumns, id: \.self) { _ in
+                        Circle()
+                            .fill(.secondary)
+                            .frame(width: Placement.gripDot, height: Placement.gripDot)
+                    }
+                }
+            }
+        }
+        .frame(width: Placement.gripSize.width, height: Placement.gripSize.height)
+        .opacity(isResting ? 0 : 1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: isResting)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Where a dragged Favorites island will couple under the control rail, as the File Island
+/// shows it: the place it will settle outlined in the accent color, and the seam glowing.
+private struct IslandCouplingPreview: View {
+    let target: CGRect
+    let seam: CGRect
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: ControlIslandPlacement.cornerRadius)
+                .strokeBorder(Color.appAccentColor.opacity(0.7), lineWidth: 1)
+                .frame(width: target.width, height: target.height)
+                .offset(x: target.minX, y: target.minY)
+            Capsule()
+                .fill(Color.appAccentColor)
+                .shadow(color: Color.appAccentColor.opacity(ControlIslandPlacement.highlightGlowOpacity), radius: ControlIslandPlacement.highlightGlowRadius)
+                .frame(width: seam.width, height: seam.height)
+                .offset(x: seam.minX, y: seam.minY)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
