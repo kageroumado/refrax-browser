@@ -159,9 +159,13 @@ struct TabManagerTestEnvironment {
         return space
     }
 
-    /// Creates a WindowState for testing.
+    /// A window whose rail reads none of the host app's stored settings, so a test never
+    /// depends on how the rail is set up on the machine running it.
     func makeWindowState() -> WindowState {
-        WindowState(settings: settings, browserState: browserState)
+        WindowState(
+            settings: settings, browserState: browserState,
+            controlIsland: ControlIslandState(defaults: nil, configuration: ControlIslandConfiguration(defaults: nil)),
+        )
     }
 
     /// Creates a WindowState and associates it with the window manager for testing.

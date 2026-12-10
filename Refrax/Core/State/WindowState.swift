@@ -461,7 +461,7 @@ final class WindowState {
 
     // MARK: - Floating Layer State
 
-    let controlIsland = ControlIslandState()
+    let controlIsland: ControlIslandState
     let fileIsland = FileIslandState()
     let pageVisit = PageVisitState()
     var floatingPlacements: [Tab.ID: FloatingTabPlacement] = [:]
@@ -688,9 +688,12 @@ final class WindowState {
     /// - Parameters:
     ///   - settings: Browser settings for appearance preferences.
     ///   - browserState: The shared browser state for tab lookups.
-    init(settings: BrowserSettings, browserState: BrowserState) {
+    /// - Parameter controlIsland: The rail's state; by default its placement and configuration
+    ///   are the app's stored ones.
+    init(settings: BrowserSettings, browserState: BrowserState, controlIsland: ControlIslandState = ControlIslandState()) {
         self.settings = settings
         self.browserState = browserState
+        self.controlIsland = controlIsland
     }
 
     // MARK: - Lens Actions
