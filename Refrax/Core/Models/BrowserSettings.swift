@@ -359,13 +359,6 @@ final class BrowserSettings {
     /// previews for users with mice or trackpads without Force Touch.
     var shiftClickLinkPreviewEnabled: Bool
 
-    /// Whether to show modifier key hints overlay on web content.
-    ///
-    /// When enabled, holding Option or Shift shows a brief hint explaining
-    /// what clicking a link will do (open in Glimpse, or show Link Preview).
-    /// Power users who already know these shortcuts can disable this.
-    var showModifierKeyHints: Bool
-
     // MARK: - Browsing: Media
 
     /// Whether to automatically enter Picture-in-Picture when switching tabs.
@@ -679,7 +672,6 @@ final class BrowserSettings {
         self.allowJavaScriptWhitelist = true
         self.allowPopups = false
         self.shiftClickLinkPreviewEnabled = true
-        self.showModifierKeyHints = true
         self.inWindowFullscreenEnabled = false
         self.badgeDetectionEnabled = true
         self.showTimeSpentInTooltips = true
@@ -989,7 +981,6 @@ final class BrowserSettings {
         allowJavaScriptWhitelist = true
         allowPopups = false
         shiftClickLinkPreviewEnabled = true
-        showModifierKeyHints = true
         inWindowFullscreenEnabled = false
         elementFullscreenModeRaw = nil
         badgeDetectionEnabled = true

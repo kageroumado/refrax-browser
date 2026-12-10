@@ -103,7 +103,6 @@ extension BrowserSettings: Syncable {
         // MARK: - Browsing: Link Previews
 
         record["shiftClickLinkPreviewEnabled"] = shiftClickLinkPreviewEnabled as NSNumber
-        record["showModifierKeyHints"] = showModifierKeyHints as NSNumber
 
         // MARK: - Browsing: Media
 
@@ -294,7 +293,6 @@ extension BrowserSettings: Syncable {
         // MARK: - Browsing: Link Previews
 
         settings.shiftClickLinkPreviewEnabled = (record["shiftClickLinkPreviewEnabled"] as? Bool) ?? true
-        settings.showModifierKeyHints = (record["showModifierKeyHints"] as? Bool) ?? true
 
         // MARK: - Browsing: Media
 

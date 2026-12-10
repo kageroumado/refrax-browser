@@ -9,7 +9,6 @@ enum BrowserSettingKey: String, CaseIterable, Sendable {
     // MARK: - General
 
     case shiftClickLinkPreviewEnabled
-    case showModifierKeyHints
     case autoPiPOnTabSwitch
     case forceNativeVideoControls
     case clipboardLinkMonitoring
@@ -80,16 +79,6 @@ extension BrowserSettingKey {
                 icon: "eye.fill",
                 category: .general,
                 highlightID: "general.shiftClickLinkPreview",
-                valueKind: .toggle,
-            )
-        case .showModifierKeyHints:
-            SettingMetadata(
-                displayName: "Modifier Key Hints",
-                description: "Show hints when holding Option or Shift",
-                keywords: ["modifier", "key", "hints", "option", "shift", "overlay"],
-                icon: "keyboard",
-                category: .general,
-                highlightID: "general.modifierKeyHints",
                 valueKind: .toggle,
             )
         case .autoPiPOnTabSwitch:
@@ -546,7 +535,6 @@ extension BrowserSettingKey {
         switch self {
         // General
         case .shiftClickLinkPreviewEnabled: .bool(settings.shiftClickLinkPreviewEnabled)
-        case .showModifierKeyHints: .bool(settings.showModifierKeyHints)
         case .autoPiPOnTabSwitch: .bool(settings.autoPiPOnTabSwitch)
         case .forceNativeVideoControls: .bool(settings.forceNativeVideoControls)
         case .clipboardLinkMonitoring: .bool(settings.clipboardLinkMonitoring)
@@ -603,10 +591,6 @@ extension BrowserSettingKey {
         case .shiftClickLinkPreviewEnabled:
             if case let .bool(v) = value {
                 settings.shiftClickLinkPreviewEnabled = v
-            }
-        case .showModifierKeyHints:
-            if case let .bool(v) = value {
-                settings.showModifierKeyHints = v
             }
         case .autoPiPOnTabSwitch:
             if case let .bool(v) = value {

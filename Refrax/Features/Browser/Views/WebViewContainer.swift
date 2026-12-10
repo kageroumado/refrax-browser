@@ -80,10 +80,6 @@ struct WebViewContainer: View {
                 .padding([.vertical, .trailing], Constants.linkPreviewPadding)
                 .padding(.leading, linkPreviewLeadingOffset)
                 .allowsHitTesting(false)
-
-            // Modifier key hints overlay - shows when Option or Shift is held
-            ModifierKeyHints()
-                .frame(maxWidth: .infinity, alignment: .center)
         }
         .background {
             // Invisible reader to track this container's position

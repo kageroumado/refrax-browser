@@ -39,9 +39,6 @@ struct GeneralSettingsView: View {
             Section {
                 Toggle("Shift+Click to preview links", isOn: $settings.shiftClickLinkPreviewEnabled)
                     .highlightable(id: "general.shiftClickLinkPreview", highlightedItemId: highlightedItemId)
-
-                Toggle("Show modifier key hints", isOn: $settings.showModifierKeyHints)
-                    .highlightable(id: "general.modifierKeyHints", highlightedItemId: highlightedItemId)
             } header: {
                 Text("Link Previews")
             } footer: {

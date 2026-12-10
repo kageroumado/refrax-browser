@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 // MARK: - Pane Content Wrapper
 
 /// One pane of a tab's page: its ``PaneWebViewAdapter`` with the browser chrome a page needs:
-/// dialogs, overlays, link previews, visibility tracking, and modifier key hints.
+/// dialogs, overlays, link previews, and visibility tracking.
 ///
 /// The page view keys each pane by its tab page, so the wrapper lives as long as the page is
 /// a pane of the shown tab. The adapter hosts the page's web view; this wrapper adds the
@@ -191,10 +191,6 @@ struct PaneContentWrapper: View {
             .padding([.vertical, .trailing], Constants.linkPreviewPadding)
             .padding(.leading, linkPreviewLeadingOffset)
             .allowsHitTesting(false)
-
-        // Modifier key hints (Option/Shift)
-        ModifierKeyHints()
-            .frame(maxWidth: .infinity, alignment: .center)
     }
 
     // MARK: - Lifecycle
