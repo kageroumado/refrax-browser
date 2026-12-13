@@ -140,85 +140,105 @@ final class ContentScriptManager {
     /// - Many modern login forms use JavaScript (fetch/XHR) instead of
     ///   traditional HTML form submission, bypassing WebKit's native
     ///   `_WKInputDelegate` form submission callbacks.
-    /// - This script intercepts both traditional form submissions and
-    ///   button clicks that may trigger AJAX logins.
+    /// - This script watches form submissions, clicks on submit-like controls, and
+    ///   Return in a login field, so AJAX and formless logins are caught too.
+    /// - Events are read through `composedPath()` and fields through open shadow
+    ///   roots, so logins built from web components are seen.
     /// - Credentials are only captured when both username and password
     ///   fields are present and filled to avoid false positives.
     private static let credentialDetectionScript = """
     (() => {
       if (window.__refraxCredentialDetectorInstalled) return;
       window.__refraxCredentialDetectorInstalled = true;
-    
+
       const handlerName = '\(Constants.App.credentialSubmitHandlerName)';
-    
-      function findCredentials(form) {
-        let username = null;
-        let password = null;
-    
-        const inputs = form ? form.querySelectorAll('input') : document.querySelectorAll('input');
-        for (const input of inputs) {
-          const type = (input.type || '').toLowerCase();
-          const name = (input.name || '').toLowerCase();
-          const id = (input.id || '').toLowerCase();
-          const autocomplete = (input.autocomplete || '').toLowerCase();
-    
-          if (type === 'password' && input.value) {
-            password = input.value;
-          } else if (!password && type === 'hidden' && (name.includes('password') || id.includes('password'))) {
-            // Some forms use hidden fields for password
-          } else if (type === 'text' || type === 'email' || type === 'tel' || type === '') {
-            if (autocomplete.includes('username') || autocomplete.includes('email') ||
-                name.includes('user') || name.includes('email') || name.includes('login') ||
-                id.includes('user') || id.includes('email') || id.includes('login')) {
-              if (input.value && !username) {
-                username = input.value;
-              }
-            }
-          }
-        }
-    
-        return { username, password };
+      \(JavaScriptSnippets.autoFillDOMHelpers)
+
+      function findCredentials(scope) {
+        const inputs = __rfxInputsIn(scope);
+        const passwords = inputs.filter(el => __rfxIsPassword(el) && el.value);
+        if (!passwords.length) return null;
+        // A change-password form lists the current password first; the new one is what to save.
+        const passwordField = passwords.find(el => __rfxAutocomplete(el).includes('new-password'))
+          || passwords[passwords.length - 1];
+        // Visibility is not required here: a page may hide the form as it submits.
+        const before = inputs.slice(0, inputs.indexOf(passwords[0]))
+          .filter(el => __rfxIsTextLike(el) && el.value);
+        const usernameField = before.filter(__rfxIsTaggedUsername).pop() || before.pop();
+        if (!usernameField) return null;
+        return { username: usernameField.value, password: passwordField.value };
       }
-    
-      function postCredentials(username, password) {
-        if (!username || !password) return;
+
+      let lastPosted = null;
+      function postCredentials(creds) {
+        if (!creds) return;
         if (!window.webkit?.messageHandlers?.[handlerName]) return;
-    
+        // A submit button fires click and then submit; report the pair once.
+        const key = creds.username + '\\n' + creds.password;
+        if (lastPosted && lastPosted.key === key && Date.now() - lastPosted.time < 2000) return;
+        lastPosted = { key, time: Date.now() };
+
         try {
           window.webkit.messageHandlers[handlerName].postMessage({
-            username: username,
-            password: password,
+            username: creds.username,
+            password: creds.password,
             url: location.href
           });
         } catch (e) {}
       }
-    
-      // Intercept form submissions
-      document.addEventListener('submit', (e) => {
-        const form = e.target;
-        if (form.tagName !== 'FORM') return;
-    
-        const creds = findCredentials(form);
-        postCredentials(creds.username, creds.password);
+
+      function originOf(event) {
+        const path = event.composedPath ? event.composedPath() : [];
+        return path.length ? path[0] : event.target;
+      }
+
+      // Clicks and Return walk the form only after a password field has had input
+      // (typed or filled), so ordinary pages pay nothing.
+      let passwordEntered = false;
+      document.addEventListener('input', (e) => {
+        const field = originOf(e);
+        if (field && field.tagName === 'INPUT' && __rfxIsPassword(field)) passwordEntered = true;
       }, true);
-    
-      // Intercept button clicks that might trigger AJAX login
+
+      function hasPassword(scope) {
+        return passwordEntered && __rfxInputsIn(scope).some(el => __rfxIsPassword(el) && el.value);
+      }
+
+      // A show/hide-password eye sits beside the field, and a click on it submits nothing.
+      function isRevealControl(control) {
+        const text = [control.getAttribute('aria-label'), control.getAttribute('title'), control.textContent]
+          .join(' ').toLowerCase();
+        return /\\b(show|hide|reveal|toggle|visibility)\\b/.test(text);
+      }
+
+      document.addEventListener('submit', (e) => {
+        const form = originOf(e);
+        if (!form || form.tagName !== 'FORM') return;
+        postCredentials(findCredentials(form));
+      }, true);
+
+      // Clicks on controls that may trigger an AJAX login.
       document.addEventListener('click', (e) => {
-        const target = e.target.closest('button, input[type="submit"], [role="button"]');
-        if (!target) return;
-    
-        const form = target.closest('form');
-        if (!form) return;
-    
-        // Check if form has password field
-        const hasPassword = form.querySelector('input[type="password"]');
-        if (!hasPassword) return;
-    
+        const origin = originOf(e);
+        if (!origin || origin.nodeType !== 1) return;
+        const control = __rfxClosest(origin, 'button, input[type="submit"], [role="button"]');
+        if (!control || isRevealControl(control)) return;
+        const scope = __rfxScope(control);
+        if (!hasPassword(scope)) return;
+
         // Delay slightly to let any form validation run
-        setTimeout(() => {
-          const creds = findCredentials(form);
-          postCredentials(creds.username, creds.password);
-        }, 100);
+        setTimeout(() => postCredentials(findCredentials(scope)), 100);
+      }, true);
+
+      // Return in a login field submits many formless logins.
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        const field = originOf(e);
+        if (!field || field.tagName !== 'INPUT') return;
+        if (!__rfxIsPassword(field) && !__rfxIsTextLike(field)) return;
+        const scope = __rfxScope(field);
+        if (!hasPassword(scope)) return;
+        setTimeout(() => postCredentials(findCredentials(scope)), 100);
       }, true);
     })();
     """
@@ -226,62 +246,46 @@ final class ContentScriptManager {
     /// JavaScript that reports credential-field focus from inside sub-frames.
     ///
     /// Design rationale:
-    /// - On macOS, WebKit's form input delegate is simulated by querying
-    ///   `document.activeElement` in the main frame (see `WKWebView+AutoFillSwizzle`).
+    /// - On macOS, WebKit's form input delegate is simulated by querying the
+    ///   focused field in the main frame (see `WKWebView+AutoFillSwizzle`).
     ///   A field inside a cross-origin iframe — Apple ID's `idmsa.apple.com` widget,
-    ///   embedded SSO — is never seen there: the main frame's active element is the
+    ///   embedded SSO — is never seen there: the main frame's focused element is the
     ///   `<iframe>`, not the input.
     /// - This script runs in every frame but acts only in sub-frames, forwarding
     ///   focus and blur of input fields (with the field's descriptor and in-frame
     ///   rect) to native. The message's frame info gives WebKit the frame to fill
     ///   into; the main frame stays on the native input-delegate path untouched.
+    /// - Focus events from a field inside a shadow root reach the document
+    ///   retargeted to its host, so the field is read from `composedPath()`.
     private static let autoFillFocusReporterScript = """
     (() => {
       if (window.top === window.self) return;
       if (window.__refraxAutoFillFocusInstalled) return;
       window.__refraxAutoFillFocusInstalled = true;
-    
+
       const handlerName = '\(Constants.App.autoFillFocusHandlerName)';
-    
+      \(JavaScriptSnippets.autoFillDOMHelpers)
+
       function post(body) {
         try {
           window.webkit?.messageHandlers?.[handlerName]?.postMessage(body);
         } catch (e) {}
       }
-    
-      function describe(el) {
-        let label = null;
-        if (el.id) {
-          const forEl = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-          if (forEl) label = forEl.textContent.trim();
-        }
-        if (!label && el.closest('label')) label = el.closest('label').textContent.trim();
-        if (!label && el.getAttribute('aria-label')) label = el.getAttribute('aria-label');
-    
-        const rect = el.getBoundingClientRect();
-        return {
-          type: (el.type || 'text').toLowerCase(),
-          name: el.name || null,
-          id: el.id || null,
-          placeholder: el.placeholder || null,
-          label: label,
-          autocomplete: el.getAttribute('autocomplete') || null,
-          hasValue: !!(el.value && el.value.length > 0),
-          rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
-        };
+
+      function fieldOf(event) {
+        const path = event.composedPath ? event.composedPath() : [];
+        const el = path.length ? path[0] : event.target;
+        return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') ? el : null;
       }
-    
-      function isField(el) {
-        return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
-      }
-    
+
       document.addEventListener('focusin', (e) => {
-        if (!isField(e.target)) return;
-        post({ action: 'focus', href: location.href, field: describe(e.target) });
+        const field = fieldOf(e);
+        if (!field) return;
+        post({ action: 'focus', href: location.href, field: __rfxDescribe(field) });
       }, true);
-    
+
       document.addEventListener('focusout', (e) => {
-        if (!isField(e.target)) return;
+        if (!fieldOf(e)) return;
         post({ action: 'blur', href: location.href });
       }, true);
     })();

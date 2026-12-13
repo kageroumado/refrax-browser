@@ -152,11 +152,6 @@ final class AutoFillManager: NSObject, _WKInputDelegate {
 
     // MARK: - Credential Filling
 
-    /// Fills a credential into the form fields.
-    ///
-    /// The JavaScript function finds the appropriate fields automatically:
-    /// - Password: Currently focused element or first password input in form
-    /// - Username: Text/email input with username-related attributes
     /// Evaluates a fill script in the focused field's frame.
     ///
     /// A sub-frame field is filled in its own frame via the frame-targeted API, so
@@ -170,6 +165,8 @@ final class AutoFillManager: NSObject, _WKInputDelegate {
         return try await webView.evaluateJavaScriptWithoutUserGesture(script)
     }
 
+    /// Fills a credential into the focused field's form; field roles are chosen by
+    /// ``JavaScriptSnippets/fillCredentials(password:username:)``.
     private func fillCredential(_ credential: PasswordsManager.StoredCredential) {
         guard webView != nil else { return }
         let host = currentURL?.host ?? "unknown host"
@@ -288,37 +285,6 @@ final class AutoFillManager: NSObject, _WKInputDelegate {
         }
 
         autoFillState.hide()
-    }
-
-    /// Fills only the password field (no username).
-    ///
-    /// First attempts to fill the focused element directly (more reliable),
-    /// then falls back to ID-based fill if that fails.
-    private func fillPasswordOnly(_ password: String, fieldId: String) {
-        guard webView != nil else { return }
-
-        Task {
-            // First try filling the focused element directly (more reliable)
-            let focusedFillJS = JavaScriptSnippets.fillFocusedPassword(password)
-
-            do {
-                if let success = try await evaluateFill(focusedFillJS) as? Bool, success {
-                    Logger.debug("Filled password using focused element", category: Logger.autoFill)
-                    return
-                }
-            } catch {
-                // Continue to fallback
-            }
-
-            // Fallback to ID-based fill
-            let js = JavaScriptSnippets.fillPassword(password, fieldId: fieldId)
-            do {
-                _ = try await evaluateFill(js)
-                Logger.debug("Filled password using field ID fallback", category: Logger.autoFill)
-            } catch {
-                Logger.error("Failed to fill password: \(error)", category: Logger.autoFill)
-            }
-        }
     }
 
     // MARK: - Form Submission Handling
@@ -504,15 +470,14 @@ extension AutoFillManager {
 
         // Extract additional properties if available from our custom implementation
         let elementImpl = focusedElementInfo as? FocusedElementInfoImpl
-        let name = elementImpl?.name
-        let autocomplete = elementImpl?.autocomplete
-
         let fieldType = AutoFillFieldDetector.detectFieldType(
             label: label,
             placeholder: placeholder,
-            name: name,
-            autocomplete: autocomplete,
+            name: elementImpl?.name,
+            autocomplete: elementImpl?.autocomplete,
             inputType: inputType,
+            id: elementImpl?.fieldId,
+            precedesPasswordField: elementImpl?.precedesPasswordField ?? false,
         )
 
         switch fieldType {
@@ -734,6 +699,8 @@ extension AutoFillManager {
             name: field["name"] as? String,
             autocomplete: field["autocomplete"] as? String,
             inputType: inputType,
+            id: field["id"] as? String,
+            precedesPasswordField: field["precedesPassword"] as? Bool ?? false,
         )
         guard fieldType != .none else { return }
 

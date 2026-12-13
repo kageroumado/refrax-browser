@@ -281,8 +281,8 @@ struct AutoFillFieldDetectorEmailTests {
         #expect(result == .credential)
     }
 
-    @Test("Email input type is credential")
-    func emailInputTypeIsCredential() {
+    @Test("Email input type alone is not a credential")
+    func emailInputTypeAloneIsNotCredential() {
         let result = AutoFillFieldDetector.detectFieldType(
             label: nil,
             placeholder: nil,
@@ -291,10 +291,8 @@ struct AutoFillFieldDetectorEmailTests {
             inputType: .email,
         )
 
-        // Email input type alone doesn't trigger - needs label/name/placeholder
-        // Actually, from the code: guard inputType == .text || inputType == .email
-        // So it should work with email type
-        #expect(result == .none) // Just email type alone isn't enough
+        // A newsletter field is type="email" too; a login needs a label or a password field after it.
+        #expect(result == .none)
     }
 
     @Test("Email address placeholder is credential")

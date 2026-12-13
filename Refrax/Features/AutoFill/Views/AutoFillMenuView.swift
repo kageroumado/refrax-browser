@@ -95,8 +95,9 @@ struct AutoFillMenuView: View {
                 }
             }
 
-            // Show saved credentials ONLY on login forms
-            if context.isLoginForm {
+            // Saved logins show on a login form's fields and on any username field:
+            // a page with login and signup side by side can read as registration.
+            if context.isLoginForm || !context.isPasswordField {
                 if context.requireAuthForAutoFill, !isAutoFillAuthenticated {
                     // Gate: show inline Touch ID before revealing credentials
                     autoFillAuthGate
@@ -111,7 +112,6 @@ struct AutoFillMenuView: View {
                     }
                 }
 
-                // Show option to use system Passwords app ONLY on login forms
                 passwordsAppRow
             }
         }

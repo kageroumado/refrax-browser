@@ -7,7 +7,8 @@ import Foundation
 ///
 /// ## Overview
 ///
-/// The detector analyzes field properties (label, placeholder, name, autocomplete) to determine:
+/// The detector analyzes field properties (label, placeholder, name, id, autocomplete, and
+/// position before a password field) to determine:
 /// - Whether a field is suitable for credential autofill (username/password)
 /// - Whether a field is a credit card field (number, CVV, expiry, cardholder)
 /// - Whether a field is a contact/address field (name, phone, address)
@@ -43,12 +44,23 @@ enum AutoFillFieldDetector {
 
     /// Detects the type of autofill field.
     ///
+    /// Signals are read in order of reliability, as Chromium's and Firefox's form
+    /// parsers do: input type, then `autocomplete` tokens, then the field's position
+    /// before a password field, then keywords in its label, placeholder, name and id.
+    ///
+    /// `autocomplete="off"` never hides a credential field. Sites set it on login
+    /// fields to defeat password managers, and Safari, Chrome and Firefox all ignore
+    /// it there; it still suppresses the card and contact heuristics.
+    ///
     /// - Parameters:
-    ///   - label: The field's label text (from `<label>` element).
+    ///   - label: The field's label text (`<label>`, `aria-label`, `aria-labelledby`, or its component host's label).
     ///   - placeholder: The field's placeholder text.
     ///   - name: The field's name attribute.
     ///   - autocomplete: The field's autocomplete attribute value.
     ///   - inputType: The WebKit input type.
+    ///   - id: The field's id attribute.
+    ///   - precedesPasswordField: Whether the field is the closest visible text-like
+    ///     field before a password field in its form, the slot a login form's username takes.
     /// - Returns: The detected field type for autofill.
     static func detectFieldType(
         label: String?,
@@ -56,84 +68,74 @@ enum AutoFillFieldDetector {
         name: String?,
         autocomplete: String?,
         inputType: WKInputType,
+        id: String? = nil,
+        precedesPasswordField: Bool = false,
     ) -> FieldType {
-        // Respect explicit autocomplete disable or search hints
-        // Note: "search" is non-standard but commonly used to indicate search fields
-        let disabledValues: Set<String> = ["off", "nope", "no", "false", "search"]
-        if let ac = autocomplete?.lowercased(), disabledValues.contains(ac) {
-            return .none
-        }
-
-        // Password fields are always credential fields
         if inputType == .password {
             return .credential
         }
 
-        let searchableText = buildSearchableText(label: label, placeholder: placeholder, name: name)
         let autocompleteTokens = parseAutocompleteTokens(autocomplete)
 
-        // Check autocomplete tokens first - they are the most reliable signal
+        // "search" is non-standard, but sites use it to mark search boxes.
+        if autocompleteTokens.contains("search") {
+            return .none
+        }
 
-        // OTP fields use Passwords picker for TOTP codes
         if autocompleteTokens.contains("one-time-code") {
             return .oneTimeCode
         }
-
-        // Credential autocomplete tokens take highest priority
         if hasCredentialAutocompleteToken(autocompleteTokens) {
             return .credential
         }
-
-        // Credit card autocomplete tokens
         if hasCreditCardAutocompleteToken(autocompleteTokens) {
             return .creditCard
         }
-
-        // Contact/address autocomplete tokens
         if hasContactAutocompleteToken(autocompleteTokens) {
             return .contact
         }
 
-        // Fall back to heuristics based on labels/names
+        let heuristicsAllowed = autocompleteTokens.isDisjoint(with: disabledAutocompleteValues)
+        let searchableText = buildSearchableText(label: label, placeholder: placeholder, name: name, id: id)
 
-        // Check for credit card fields via labels/names
-        if isCreditCardField(searchableText: searchableText, placeholder: placeholder) {
+        if heuristicsAllowed, isCreditCardField(searchableText: searchableText, placeholder: placeholder) {
             return .creditCard
         }
 
-        // Check for OTP/verification codes before input type guard
         // OTP fields can be text, number, or tel type
         if matchesAnyPattern(searchableText, patterns: oneTimeCodeFieldLabels) {
             return .oneTimeCode
         }
 
-        // Check for credential fields (only text/email types)
-        guard inputType == .text || inputType == .email else {
-            // For other input types, check contact fields
-            if isContactField(searchableText: searchableText) {
-                return .contact
-            }
-            return .none
+        // Phone-number and numeric logins exist, so those types qualify too.
+        let usernameCapableTypes: Set<WKInputType> = [.text, .email, .phone, .number, .URL]
+        guard usernameCapableTypes.contains(inputType) else {
+            return heuristicsAllowed && isContactField(searchableText: searchableText) ? .contact : .none
         }
 
-        // Exclude non-username fields
         if matchesAnyPattern(searchableText, patterns: nonUsernameFieldLabels) {
             return .none
         }
 
-        // Check for email field - prioritize as credential over contact
-        if matchesAnyPattern(searchableText, patterns: emailFieldLabels) {
+        if inputType != .number, inputType != .URL {
+            if matchesAnyPattern(searchableText, patterns: emailFieldLabels)
+                || matchesAnyPattern(searchableText, patterns: usernameFieldLabels) {
+                return .credential
+            }
+        }
+
+        // Signup forms put a name field right before the password field.
+        if heuristicsAllowed, matchesAnyPattern(searchableText, patterns: nameFieldLabels) {
+            return .contact
+        }
+
+        // A login form's username is the field right before its password field,
+        // whatever it is called (`identifier`, `loginfmt`, `j_username`).
+        if precedesPasswordField {
             return .credential
         }
 
-        // Check for username field
-        if matchesAnyPattern(searchableText, patterns: usernameFieldLabels) {
-            return .credential
-        }
-
-        // Check for contact/address fields via labels/names
-        // This comes after credential checks to avoid false positives on login forms
-        if isContactField(searchableText: searchableText) {
+        if heuristicsAllowed, isContactField(searchableText: searchableText) {
             return .contact
         }
 
@@ -181,18 +183,81 @@ enum AutoFillFieldDetector {
 
     // MARK: - Private Helpers
 
-    private static func buildSearchableText(label: String?, placeholder: String?, name: String?) -> String {
-        [label, placeholder, name]
-            .compactMap { $0?.lowercased() }
+    /// `autocomplete` values that opt a field out of card and contact suggestions.
+    private static let disabledAutocompleteValues: Set<String> = ["off", "nope", "no", "false"]
+
+    private static func buildSearchableText(label: String?, placeholder: String?, name: String?, id: String?) -> String {
+        [label, placeholder, name, id]
+            .compactMap { $0.map(normalize) }
             .joined(separator: " ")
     }
 
-    private static func matchesAnyPattern(_ text: String, patterns: [String]) -> Bool {
-        guard !text.isEmpty else { return false }
-        for pattern in patterns {
-            if text.contains(pattern.lowercased()) {
-                return true
+    /// Lowercases text and turns identifier separators and camelCase humps into
+    /// spaces, so `loginEmail`, `login_email` and `login-email` all read `login email`.
+    static func normalize(_ text: String) -> String {
+        var result = ""
+        result.reserveCapacity(text.count + 8)
+        var previous: Character?
+        for character in text {
+            if separatorCharacters.contains(character) {
+                if result.last != " " { result.append(" ") }
+            } else {
+                if character.isUppercase, let previous, previous.isLowercase {
+                    result.append(" ")
+                }
+                result.append(contentsOf: character.lowercased())
             }
+            previous = character
+        }
+        return result
+    }
+
+    private static let separatorCharacters: Set<Character> = ["_", "-", ".", "[", "]", "/", ":", "|", "(", ")", ",", "*", "\n", "\t"]
+
+    /// A field keyword, normalized once.
+    ///
+    /// ASCII keywords of four characters or fewer match whole words only, so `tel`
+    /// stays out of `hotel`, `tag` out of `stage` and `cap` out of `captcha`; digits
+    /// end a word, so `tel1` and `otp2` still match. Longer keywords and CJK keywords
+    /// match anywhere, and also with spaces removed, which catches run-together
+    /// identifiers (`useremail`) and split ones (`oneTimeCode`, `cardNum`).
+    private struct Keyword {
+        let text: String
+        let compact: String
+        let wholeWord: Bool
+
+        static func list(_ keywords: [String]) -> [Keyword] {
+            keywords.map(normalize).filter { !$0.isEmpty }.map { text in
+                Keyword(
+                    text: text,
+                    compact: text.replacing(" ", with: ""),
+                    wholeWord: text.count <= 4 && text.allSatisfy(\.isASCII),
+                )
+            }
+        }
+    }
+
+    private static func matchesAnyPattern(_ text: String, patterns: [Keyword]) -> Bool {
+        guard !text.isEmpty else { return false }
+        let compactText = text.replacing(" ", with: "")
+        return patterns.contains { keyword in
+            keyword.wholeWord
+                ? containsWord(keyword.text, in: text)
+                : text.contains(keyword.text) || compactText.contains(keyword.compact)
+        }
+    }
+
+    private static func containsWord(_ word: String, in text: String) -> Bool {
+        var searchRange = text.startIndex ..< text.endIndex
+        while let found = text.range(of: word, range: searchRange) {
+            let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
+            let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
+            let isBoundary = { (character: Character?) in
+                guard let character else { return true }
+                return !character.isLetter
+            }
+            if isBoundary(before), isBoundary(after) { return true }
+            searchRange = text.index(after: found.lowerBound) ..< text.endIndex
         }
         return false
     }
@@ -327,7 +392,7 @@ enum AutoFillFieldDetector {
     ]
 
     /// Labels indicating a username field.
-    private static let usernameFieldLabels: [String] = [
+    private static let usernameFieldLabels = Keyword.list([
         // English
         "username", "user name", "screenname", "screen name",
         "loginname", "login name", "account name",
@@ -351,10 +416,10 @@ enum AutoFillFieldDetector {
         "用户名", "用戶名", "帳號", "账号",
         // Russian
         "имя пользователя", "логин",
-    ]
+    ])
 
     /// Labels indicating an email field.
-    private static let emailFieldLabels: [String] = [
+    private static let emailFieldLabels = Keyword.list([
         // English
         "email", "e-mail", "emailaddr", "emailaddress", "email address",
         // German
@@ -404,10 +469,10 @@ enum AutoFillFieldDetector {
         "correu electrònic",
         // Vietnamese
         "email",
-    ]
+    ])
 
     /// Labels indicating fields that should NOT be treated as username fields.
-    private static let nonUsernameFieldLabels: [String] = [
+    private static let nonUsernameFieldLabels = Keyword.list([
         // Authentication/verification
         "login code", "otpcode", "otp code", "password", "captcha", "recaptcha",
         "sound", "answer", "confirmation code", "verification code",
@@ -444,10 +509,10 @@ enum AutoFillFieldDetector {
         "subject", "title", "headline", "caption",
         "url", "link", "website", "domain",
         "tag", "tags", "label", "category",
-    ]
+    ])
 
     /// Labels indicating one-time code / 2FA fields.
-    private static let oneTimeCodeFieldLabels: [String] = [
+    private static let oneTimeCodeFieldLabels = Keyword.list([
         // English
         "security code", "login code", "enter the code", "enter code",
         "otp", "onetimecode", "onetimepasscode", "one time password", "one time passcode",
@@ -456,6 +521,7 @@ enum AutoFillFieldDetector {
         "sms", "digit code", "2fa", "twofactor", "two-factor", "two factor",
         "authentication code", "two step sign in", "two-step sign in",
         "mfa code", "sign-in code", "passcode texted", "passcode expires",
+        "otpcode", "smscode", "mfacode", "totp",
         // Chinese
         "验证码", "校验码", "驗證碼", "驗証碼", "確認碼", "認證碼",
         // Japanese
@@ -497,12 +563,12 @@ enum AutoFillFieldDetector {
         "kod pengesahan", "masukkan kod",
         // Romanian
         "codul de confirmare",
-    ]
+    ])
 
     // MARK: - Credit Card Keywords (Based on Apple iCloud Keychain patterns)
 
     /// Labels indicating a credit card number field.
-    private static let creditCardNumberLabels: [String] = [
+    private static let creditCardNumberLabels = Keyword.list([
         "card number", "cardnumber", "cardnum",
         "creditcardnumber", "credit card number", "newcreditcardnumber",
         "creditcardno", "credit card no", "card#", "card #",
@@ -516,10 +582,10 @@ enum AutoFillFieldDetector {
         "kartennummer", "kreditkartennummer",
         // Portuguese
         "número do cartão",
-    ]
+    ])
 
     /// Labels indicating a CVV/security code field.
-    private static let creditCardSecurityCodeLabels: [String] = [
+    private static let creditCardSecurityCodeLabels = Keyword.list([
         "cvv", "cvc", "cvc2", "cvv2", "card verification", "cvvx",
         "security code", "card security", "verification number",
         // Italian
@@ -530,10 +596,10 @@ enum AutoFillFieldDetector {
         "cryptogramme", "code de sécurité",
         // German
         "prüfnummer", "sicherheitscode",
-    ]
+    ])
 
     /// Labels indicating a cardholder name field.
-    private static let creditCardholderLabels: [String] = [
+    private static let creditCardholderLabels = Keyword.list([
         "name on credit card", "name on card", "nameoncard",
         "cardholder", "card holder", "cardholder name",
         // Italian
@@ -544,10 +610,10 @@ enum AutoFillFieldDetector {
         "titulaire de la carte",
         // German
         "karteninhaber",
-    ]
+    ])
 
     /// Labels indicating an expiration date field.
-    private static let creditCardExpirationLabels: [String] = [
+    private static let creditCardExpirationLabels = Keyword.list([
         "expiration date", "expirationdate", "expiration",
         "expiry", "expires", "expire", "exp date", "expdate",
         "valid thru", "valid through", "valid until",
@@ -561,19 +627,19 @@ enum AutoFillFieldDetector {
         "gültig bis", "ablaufdatum",
         // Italian
         "scadenza", "data di scadenza",
-    ]
+    ])
 
     /// Labels indicating non-credit-card fields (gift cards, etc.).
-    private static let nonCreditCardLabels: [String] = [
+    private static let nonCreditCardLabels = Keyword.list([
         "gift card", "giftcard", "rewards card", "rewardscard",
         "loyalty card", "loyaltycard", "health card", "library card",
         "service card", "membership card", "member card",
-    ]
+    ])
 
     // MARK: - Contact/Address Keywords
 
     /// Labels indicating an address field.
-    private static let addressFieldLabels: [String] = [
+    private static let addressFieldLabels = Keyword.list([
         // English
         "address", "street address", "street", "address line",
         "address1", "address2", "addr", "addrstreet",
@@ -590,10 +656,10 @@ enum AutoFillFieldDetector {
         "indirizzo", "via", "città", "cap", "codice postale",
         // Portuguese
         "endereço", "rua", "cidade", "cep", "código postal",
-    ]
+    ])
 
     /// Labels indicating a phone field.
-    private static let phoneFieldLabels: [String] = [
+    private static let phoneFieldLabels = Keyword.list([
         // English
         "phone", "phone number", "phonenumber", "telephone", "tel",
         "mobile", "mobile number", "cell", "cell phone", "cellphone",
@@ -612,10 +678,10 @@ enum AutoFillFieldDetector {
         "電話", "電話番号",
         // Chinese
         "电话", "电话号码", "手机",
-    ]
+    ])
 
     /// Labels indicating a name field (first name, last name, full name).
-    private static let nameFieldLabels: [String] = [
+    private static let nameFieldLabels = Keyword.list([
         // English
         "first name", "firstname", "given name", "givenname",
         "last name", "lastname", "family name", "familyname", "surname",
@@ -635,5 +701,5 @@ enum AutoFillFieldDetector {
         "名前", "氏名", "姓", "名",
         // Chinese
         "姓名", "名字",
-    ]
+    ])
 }

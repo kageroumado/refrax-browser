@@ -20,7 +20,7 @@ import WebKit
 /// ## Architecture
 /// 1. `_web_editorStateDidChange` is called by WebKit when editor state changes
 /// 2. We check `IsSecureEventInputEnabled()` to detect password field focus
-/// 3. We query `document.activeElement` via JavaScript for field details
+/// 3. We query the focused field via JavaScript, through open shadow roots, for field details
 /// 4. We create a synthetic `_WKFormInputSession` and call the delegate
 extension WKWebView {
     // MARK: - Swizzle Installation
@@ -115,9 +115,8 @@ private enum EditorStateSwizzle {
     private static func handlePasswordFieldFocus(webView: WKWebView) {
         guard webView.url?.allowsAutoFill == true else { return }
 
-        queryFocusedElementInfo(webView: webView, expectedType: .password) { elementInfo, focusInSubframe in
-            // A sub-frame password field is handled by the sub-frame reporter.
-            guard !focusInSubframe else { return }
+        queryFocusedElementInfo(webView: webView, expectedType: .password) { elementInfo, keepOverlay in
+            guard !keepOverlay else { return }
             guard let elementInfo else { return }
             notifyInputDelegate(webView: webView, elementInfo: elementInfo)
         }
@@ -133,9 +132,8 @@ private enum EditorStateSwizzle {
     private static func checkForCredentialFieldFocus(webView: WKWebView) {
         guard webView.url?.allowsAutoFill == true else { return }
 
-        queryFocusedElementInfo(webView: webView, expectedType: nil) { elementInfo, focusInSubframe in
-            // Focus moved into a sub-frame; its reporter owns the overlay, so leave it up.
-            guard !focusInSubframe else { return }
+        queryFocusedElementInfo(webView: webView, expectedType: nil) { elementInfo, keepOverlay in
+            guard !keepOverlay else { return }
 
             // No input element focused - focus moved away
             guard let elementInfo else {
@@ -150,6 +148,8 @@ private enum EditorStateSwizzle {
                 name: elementInfo.name,
                 autocomplete: elementInfo.autocomplete,
                 inputType: elementInfo.type,
+                id: elementInfo.fieldId,
+                precedesPasswordField: elementInfo.precedesPasswordField,
             )
 
             // Focus moved to non-autofillable field
@@ -165,60 +165,16 @@ private enum EditorStateSwizzle {
     // MARK: - Element Query
 
     /// Queries the focused element's information via JavaScript.
+    ///
+    /// The completion's `keepOverlay` is `true` when the overlay should stay as it is:
+    /// focus is inside a sub-frame, whose reporter owns the overlay, or the user is
+    /// typing in the field already described.
     private static func queryFocusedElementInfo(
         webView: WKWebView,
         expectedType: WKInputType?,
-        completion: @escaping (FocusedElementInfoImpl?, _ focusInSubframe: Bool) -> Void,
+        completion: @escaping (FocusedElementInfoImpl?, _ keepOverlay: Bool) -> Void,
     ) {
-        let js = """
-        (function() {
-            const el = document.activeElement;
-            // Focus inside a cross-origin iframe surfaces here as the <iframe> element.
-            // The sub-frame content script owns those fields, so signal "handled
-            // elsewhere" rather than "no field" — otherwise the caller would hide the
-            // overlay the sub-frame just requested.
-            if (el && el.tagName === 'IFRAME') {
-                return { inSubframe: true };
-            }
-            if (!el || !['INPUT', 'TEXTAREA'].includes(el.tagName)) {
-                return null;
-            }
-        
-            const inputType = el.type ? el.type.toLowerCase() : 'text';
-        
-            // Find associated label
-            let label = null;
-            if (el.id) {
-                const labelEl = document.querySelector('label[for="' + el.id + '"]');
-                if (labelEl) {
-                    label = labelEl.textContent.trim();
-                }
-            }
-            if (!label && el.closest('label')) {
-                label = el.closest('label').textContent.trim();
-            }
-        
-            // Get aria-label if no label found
-            if (!label && el.getAttribute('aria-label')) {
-                label = el.getAttribute('aria-label');
-            }
-        
-            // Get autocomplete attribute for additional hints
-            const autocomplete = el.getAttribute('autocomplete') || '';
-        
-            return {
-                tagName: el.tagName,
-                inputType: inputType,
-                name: el.name || null,
-                id: el.id || null,
-                placeholder: el.placeholder || null,
-                label: label,
-                value: el.value || '',
-                autocomplete: autocomplete,
-                isUserInitiated: true
-            };
-        })();
-        """
+        let js = JavaScriptSnippets.focusedFieldDescriptor
 
         // Without-gesture evaluation: this fires on every editor-state change
         // (every focus transition), and a gesture-forced evaluation strips the
@@ -235,13 +191,12 @@ private enum EditorStateSwizzle {
                     return
                 }
 
-                // The focused element is inside a sub-frame; leave it to the reporter.
-                if dict["inSubframe"] as? Bool == true {
+                if dict["inSubframe"] as? Bool == true || dict["unchanged"] as? Bool == true {
                     completion(nil, true)
                     return
                 }
 
-                guard let inputTypeString = dict["inputType"] as? String else {
+                guard let inputTypeString = dict["type"] as? String else {
                     completion(nil, false)
                     return
                 }
@@ -256,13 +211,15 @@ private enum EditorStateSwizzle {
 
                 let elementInfo = FocusedElementInfoImpl(
                     type: wkInputType,
-                    value: dict["value"] as? String,
+                    // The field's text stays in the page; detection needs only `hasValue`.
+                    value: nil,
                     placeholder: dict["placeholder"] as? String,
                     label: dict["label"] as? String,
                     name: dict["name"] as? String,
                     fieldId: dict["id"] as? String,
                     autocomplete: dict["autocomplete"] as? String,
-                    isUserInitiated: dict["isUserInitiated"] as? Bool ?? true,
+                    precedesPasswordField: dict["precedesPassword"] as? Bool ?? false,
+                    isUserInitiated: true,
                 )
 
                 completion(elementInfo, false)
@@ -300,6 +257,8 @@ final class FocusedElementInfoImpl: NSObject, _WKFocusedElementInfo {
     let name: String?
     let fieldId: String?
     let autocomplete: String?
+    /// Whether this is the closest text-like field before a password field in its form.
+    let precedesPasswordField: Bool
 
     init(
         type: WKInputType,
@@ -309,6 +268,7 @@ final class FocusedElementInfoImpl: NSObject, _WKFocusedElementInfo {
         name: String?,
         fieldId: String?,
         autocomplete: String?,
+        precedesPasswordField: Bool,
         isUserInitiated: Bool,
     ) {
         self.type = type
@@ -318,6 +278,7 @@ final class FocusedElementInfoImpl: NSObject, _WKFocusedElementInfo {
         self.name = name
         self.fieldId = fieldId
         self.autocomplete = autocomplete
+        self.precedesPasswordField = precedesPasswordField
         self.isUserInitiated = isUserInitiated
         super.init()
     }
