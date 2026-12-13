@@ -33,6 +33,12 @@ nonisolated enum FileIslandLayout {
         return ControlIslandPlacement.contentInset + cells + divider + ControlIslandPlacement.rowHeight + gripHeight
     }
 
+    /// The tallest the column stands: every cell with a file, the drop cell, and the gap between
+    /// downloads and the shelf.
+    static var maximumHeight: CGFloat {
+        height(downloads: maximumVisibleItems - 1, shelf: 1, showsDropCell: true)
+    }
+
     /// The grip closing the column and the inset under it.
     static var gripHeight: CGFloat {
         ControlIslandPlacement.gripGap + ControlIslandPlacement.gripSize.height + ControlIslandPlacement.gripBottomInset

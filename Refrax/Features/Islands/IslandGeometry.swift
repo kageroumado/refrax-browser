@@ -34,6 +34,9 @@ nonisolated struct IslandGeometry: Equatable, Sendable {
     var gapRows: [Int] = []
     /// The room between the pinned rows and the rows under them.
     static let pinnedGap: CGFloat = 9
+    /// The room under the rows for the grip that closes the Favorites icon rail: a control row,
+    /// as the grip of the control rail has. Zero for an island with no grip.
+    var gripHeight: CGFloat = 0
 
     var cellHeight: CGFloat { iconsOnly ? ControlIslandPlacement.rowHeight : Self.rowHeight }
     var horizontalPadding: CGFloat { iconsOnly ? ControlIslandPlacement.horizontalInset : Self.padding }
@@ -42,9 +45,9 @@ nonisolated struct IslandGeometry: Equatable, Sendable {
         iconsOnly ? Self.iconWidth : Self.titleWidth
     }
 
-    /// The height of `rows` rows, one at least, with the gaps among them and the padding.
+    /// The height of `rows` rows, one at least, with the gaps among them, the grip, and the padding.
     func contentHeight(rows: Int) -> CGFloat {
-        CGFloat(max(1, rows)) * cellHeight + gaps(above: rows) + 2 * Self.padding
+        CGFloat(max(1, rows)) * cellHeight + gaps(above: rows) + gripHeight + 2 * Self.padding
     }
 
     /// The height of the gaps above row `index`.

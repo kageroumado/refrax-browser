@@ -112,7 +112,7 @@ struct ControlIsland: View {
     /// The strip along the window edge that brings the hidden rail back.
     private var revealStrip: CGRect {
         guard let edge = state.hiddenEdge else { return .zero }
-        return Layout.revealStrip(for: state.companionFrame.isEmpty ? frame : frame.union(state.companionFrame), at: edge, in: area)
+        return Layout.revealStrip(for: state.companionFrames.reduce(frame) { $0.union($1) }, at: edge, in: area)
     }
     /// VoiceOver keeps a hidden rail reachable and says where it went.
     private var accessibilityTitle: String {

@@ -12,7 +12,9 @@ import SwiftUI
 ///
 /// Dropped at the seam under the rail's bottom end, it couples there: the rail's bottom edge
 /// places it, so it follows as the rail grows, moves with it, and hides and returns with it.
-/// A pull past a little magnetic resistance sets it free again.
+/// A pull past a little magnetic resistance sets it free again. An icon rail standing under the
+/// rail, as the Favorites island does, is a car between them: the File Island couples under the
+/// last car, follows it as it grows, shrinks, comes and goes, and stays on screen with it.
 struct FileIsland: View {
     let area: CGRect
 
@@ -87,8 +89,39 @@ struct FileIsland: View {
         return rail.railLayoutFrame
     }
 
+    /// The icon rails standing in the column under `rail`, top to bottom: the train's cars.
+    private func cars(under rail: CGRect) -> [CGRect] {
+        FileIslandCoupling.cars(under: rail, among: windowState.islandController?.iconRails ?? [])
+    }
+
+    /// The last car of the train under `rail`, which the island couples under: the lowest icon
+    /// rail in the rail's column, or the rail itself.
+    private func lastCar(under rail: CGRect) -> CGRect {
+        cars(under: rail).last ?? rail
+    }
+
+    /// The car the island is coupled under, while it is coupled and the rail is in the window.
+    private var couplingCar: CGRect? {
+        couplingRail.map(lastCar(under:))
+    }
+
+    /// Coupled right under the rail, the island hides and returns with it. Under the Favorites
+    /// island it does as the favorites do, and under any other car it stays on screen.
+    private var hidesWithRail: Bool {
+        guard let rail = couplingRail else { return false }
+        let cars = cars(under: rail)
+        return cars.isEmpty || (cars.count == 1 && windowState.islandController?.favoritesHideWithRail == true)
+    }
+
+    /// Away past the edge with the rail, or with the Favorites island it is coupled under.
+    private var isAwayWithRail: Bool {
+        guard let rail = couplingRail else { return false }
+        let cars = cars(under: rail)
+        return cars.isEmpty ? self.rail.isHiddenAtEdge : cars.count == 1 && windowState.islandController?.favoritesAreAway == true
+    }
+
     private var couplingFit: FileIslandCoupling.Fit? {
-        couplingRail.map { FileIslandCoupling.fit(below: $0, in: area, showsDropCell: showsDropCell) }
+        couplingCar.map { FileIslandCoupling.fit(below: $0, in: area, showsDropCell: showsDropCell) }
     }
 
     /// Coupled under a rail with no room for files: one cell with an icon and a count.
@@ -120,19 +153,20 @@ struct FileIsland: View {
         state.placement ?? Layout.defaultPlacement(oppositeOf: windowState.controlIsland.placement)
     }
 
-    /// Under the rail while coupled, giving a little to a pull; otherwise at its own placement.
+    /// Under the train's last car while coupled, giving a little to a pull; otherwise at its own
+    /// placement.
     private var frame: CGRect {
-        if let rail = couplingRail, let fit = couplingFit {
-            return FileIslandCoupling.frame(for: fit, height: height, below: rail, in: area)
+        if let car = couplingCar, let fit = couplingFit {
+            return FileIslandCoupling.frame(for: fit, height: height, below: car, in: area)
                 .offsetBy(dx: pull.width, dy: pull.height)
         }
         return placement.railFrame(in: area, height: height)
     }
 
-    /// Where the island would settle under `rail` if it coupled now.
-    private func coupledTarget(under rail: CGRect) -> CGRect {
-        let fit = FileIslandCoupling.fit(below: rail, in: area, showsDropCell: showsDropCell)
-        return FileIslandCoupling.frame(for: fit, height: height(for: fit), below: rail, in: area)
+    /// Where the island would settle under `car` if it coupled now.
+    private func coupledTarget(under car: CGRect) -> CGRect {
+        let fit = FileIslandCoupling.fit(below: car, in: area, showsDropCell: showsDropCell)
+        return FileIslandCoupling.frame(for: fit, height: height(for: fit), below: car, in: area)
     }
 
     private var opensLeft: Bool {
@@ -142,7 +176,7 @@ struct FileIsland: View {
     // MARK: - Hiding at the Edge
 
     /// The window side the island hides past: the side it is snapped to, while Hide at the Edge is
-    /// on. A coupled island hides with the rail instead.
+    /// on. A coupled island hides with the rail instead, or stays with the car it is under.
     private var hiddenEdge: ControlIslandPlacement.Edge? {
         guard couplingRail == nil else { return nil }
         return windowState.controlIsland.configuration.fileIslandHidesAtEdge ? placement.horizontalEdge : nil
@@ -150,7 +184,7 @@ struct FileIsland: View {
 
     private var isHiddenAtEdge: Bool {
         guard isShown else { return false }
-        return couplingRail == nil ? state.isHiddenAtEdge : rail.isHiddenAtEdge
+        return couplingRail == nil ? state.isHiddenAtEdge : isAwayWithRail
     }
 
     /// The edge the island is away past: its own, or the rail's while coupled.
@@ -230,8 +264,9 @@ struct FileIsland: View {
             state.frame = frame
             state.hitRegions = frame.isEmpty ? [] : [frame]
         }
-        .onChange(of: couplingRail != nil && isShown ? frame : .zero, initial: true) { _, frame in rail.companionFrame = frame }
-        .onChange(of: couplingRail != nil && state.isEngaged, initial: true) { _, engaged in rail.companionIsEngaged = engaged }
+        .onChange(of: hidesWithRail && isShown ? frame : .zero, initial: true) { _, frame in rail.companionFrame = frame }
+        .onChange(of: hidesWithRail && state.isEngaged, initial: true) { _, engaged in rail.companionIsEngaged = engaged }
+        .onChange(of: couplingRail != nil && isShown, initial: true) { _, rides in state.ridesTrain = rides }
         .onChange(of: hiddenEdge, initial: true) { _, edge in state.hiddenEdge = edge }
         .onChange(of: revealStrip, initial: true) { _, strip in state.revealStrip = strip }
         .onChange(of: isDraggingIsland) { _, dragging in
@@ -280,6 +315,7 @@ struct FileIsland: View {
             state.isDragging = false
             state.setDrop(.none)
             state.couplesOnRelease = false
+            state.ridesTrain = false
             rail.companionFrame = .zero
             rail.companionIsEngaged = false
             dragOrigin = nil
@@ -293,19 +329,20 @@ struct FileIsland: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: isShown)
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: height)
         .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: state.drop)
-        .animation(followsRailAnimation, value: couplingRail)
+        .animation(followsRailAnimation, value: couplingCar)
         .animation(reduceMotion ? nil : .interactiveSpring(duration: 0.2), value: pull)
         .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: state.couplesOnRelease)
     }
 
-    /// A coupled island glides after the rail as it grows or yields, and keeps pace with a drag.
+    /// A coupled island glides after its car as it grows, yields, comes or goes, and keeps pace
+    /// with a drag.
     private var followsRailAnimation: Animation? {
         reduceMotion || rail.isDragging || state.isDragging ? nil : .snappy(duration: 0.28)
     }
 
-    /// A coupled island brings a rail hidden at the edge back when something arrives on it.
+    /// An island that hides with the rail brings it back from the edge when something arrives on it.
     private func revealWithRail() {
-        if couplingRail != nil {
+        if hidesWithRail {
             rail.revealAtEdge(.request)
         }
     }
@@ -501,14 +538,15 @@ struct FileIsland: View {
         }
     }
 
-    /// The coupling preview: the place under the rail the island will settle, outlined in the
-    /// accent color, and the seam between them glowing.
+    /// The coupling preview: the place under the train's last car the island will settle, outlined
+    /// in the accent color, and the seam between them glowing.
     @ViewBuilder
     private var couplingPreview: some View {
         let railFrame = rail.railLayoutFrame
         if !railFrame.isEmpty {
-            let target = coupledTarget(under: railFrame)
-            let seam = FileIslandCoupling.seamFrame(below: railFrame)
+            let car = lastCar(under: railFrame)
+            let target = coupledTarget(under: car)
+            let seam = FileIslandCoupling.seamFrame(below: car)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: Placement.cornerRadius)
                     .strokeBorder(Color.appAccentColor.opacity(0.7), lineWidth: 1)
@@ -539,7 +577,7 @@ struct FileIsland: View {
                 }
                 let point = CGPoint(x: origin.x + value.translation.width, y: origin.y + value.translation.height)
                 if couplingRail != nil {
-                    // Held by the rail: it gives a little, then pops free under the pointer.
+                    // Held by its car: it gives a little, then pops free under the pointer.
                     if let offset = FileIslandCoupling.resistedOffset(for: value.translation) {
                         pull = offset
                         return
@@ -559,7 +597,7 @@ struct FileIsland: View {
                 if state.placement != next {
                     state.placement = next
                 }
-                let couples = FileIslandCoupling.isAtSeam(next.railFrame(in: area, height: height), rail: rail.railLayoutFrame)
+                let couples = FileIslandCoupling.isAtSeam(next.railFrame(in: area, height: height), rail: lastCar(under: rail.railLayoutFrame))
                 if state.couplesOnRelease != couples {
                     state.couplesOnRelease = couples
                 }
