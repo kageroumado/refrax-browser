@@ -564,8 +564,9 @@ final class IslandController {
         let x = rail.isEmpty || rail.midX > bounds.midX ? area.minX : max(area.minX, rail.maxX + Layout.islandGap)
         let y = max(area.minY, rail.minY + ControlIslandPlacement.pageBranchHeight + Layout.islandGap)
         let lane = CGRect(x: x, y: y, width: max(0, area.maxX - x), height: max(0, area.maxY - y))
+        // Without the Favorites grip: it is read from the frames this arrangement places.
         let items = islands.map { island in
-            let size = geometry(for: island).size(rows: island.rows.count, in: area.size)
+            let size = geometry(for: island, grip: false).size(rows: island.rows.count, in: area.size)
             return IslandArrangement.Item(id: island.id, size: size)
         }
         return IslandArrangement(items: items, area: lane)
@@ -594,7 +595,8 @@ final class IslandController {
     func useFreePlacement(keepingArrangement: Bool = false) {
         let frames = keepingArrangement ? automaticArrangement?.frames ?? [:] : [:]
         state.automaticallyArranged = false
-        for island in islands {
+        // Icon rails stand where their own placement puts them, never in the arrangement.
+        for island in islands where !island.placement.iconsOnly {
             guard let frame = frames[island.id] else { continue }
             moveIsland(island.id, to: frame.origin)
         }
@@ -1865,7 +1867,8 @@ final class IslandController {
     func setIconsOnly(_ compact: Bool, for islandID: UUID) {
         guard let index = islands.firstIndex(where: { $0.id == islandID }) else { return }
         islands[index].placement.iconsOnly = compact
-        if compact, islands[index].placement.railPlacement == nil {
+        // The Favorites island with no place of its own is coupled under the rail, and stays so.
+        if compact, islands[index].placement.railPlacement == nil, !islands[index].isFavorites {
             let geometry = geometry(for: islands[index])
             let height = geometry.size(rows: islands[index].rows.count, in: bounds.size).height + islands[index].headerReserve
             islands[index].placement.railPlacement = defaultRailPlacement(height: height)

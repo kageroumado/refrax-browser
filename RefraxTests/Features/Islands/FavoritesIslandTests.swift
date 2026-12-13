@@ -141,6 +141,34 @@ struct FavoritesIslandTests {
     }
 
     @Test
+    func `Shown with titles and back as icons, it stays coupled under the rail`() throws {
+        let fixture = try coupledFixture()
+        fixture.islands.setIconsOnly(false, for: Island.favoritesID)
+        fixture.islands.setIconsOnly(true, for: Island.favoritesID)
+        #expect(fixture.islands.favoritesAreCoupled)
+        #expect(try #require(fixture.islands.island(Island.favoritesID)).placement.railPlacement == nil)
+    }
+
+    @Test
+    func `Arranged automatically beside a titled island, it keeps its frame and its coupling`() throws {
+        let fixture = try coupledFixture()
+        _ = fixture.tab("Loose")
+        fixture.islands.refresh()
+        let titled = try #require(fixture.islands.islands.first { !$0.placement.iconsOnly })
+        if !titled.placement.isPinned {
+            fixture.islands.togglePin(titled.id)
+        }
+        #expect(fixture.islands.visibleIslands.contains { $0.id == titled.id })
+        fixture.islands.arrangeAutomatically()
+        let arranged = try frame(fixture)
+        #expect(!arranged.isEmpty)
+        #expect(fixture.islands.frame(of: titled).width > 0)
+        fixture.islands.useFreePlacement(keepingArrangement: true)
+        #expect(fixture.islands.favoritesAreCoupled)
+        #expect(try frame(fixture) == arranged)
+    }
+
+    @Test
     func `Coupled, it resists a short pull, then pops free under the pointer`() throws {
         let fixture = try coupledFixture()
         let home = try frame(fixture).origin

@@ -144,6 +144,7 @@ struct IslandView: View {
         let shape = WindowCorner.concentric
         let frame = islands.frame(of: island)
         let fullFrame = islands.fullFrame(of: island)
+        let geometry = self.geometry
         GlassEffectContainer {
             VStack(alignment: .leading, spacing: IslandGeometry.headerGap) {
                 if island.hasHeader {
@@ -154,7 +155,7 @@ struct IslandView: View {
                     rows
                     // The grip closes the Favorites icon rail; the glass under it moves the island.
                     if geometry.gripHeight > 0 {
-                        IslandGrip(isResting: islands.favoritesGripRests)
+                        IslandGrip()
                             .frame(height: geometry.gripHeight)
                     }
                 }
@@ -221,6 +222,7 @@ struct IslandView: View {
     /// then only the rows in view are built.
     @ViewBuilder
     private var rows: some View {
+        let geometry = self.geometry
         let list = ForEach(Array(island.rows.enumerated()), id: \.element.id) { index, row in
             switch row {
             case let .tab(tabID):
@@ -278,8 +280,9 @@ struct IslandView: View {
     private func reveal(_ id: UUID, using reader: ScrollViewProxy) {
         guard let index = island.layout.row(of: id) else { return }
         let offset = islands.scrollOffsets[island.id] ?? 0
+        let geometry = self.geometry
         let row = geometry.rowFrame(index)
-        let height = islands.frame(of: island).height - 2 * IslandGeometry.padding
+        let height = islands.frame(of: island).height - 2 * IslandGeometry.padding - geometry.gripHeight
         if row.minY < offset || row.maxY > offset + height {
             reader.scrollTo(id, anchor: .center)
         }
@@ -311,9 +314,13 @@ struct IslandView: View {
 /// glass at rest. It takes no pointer: the island's glass under it moves the island and holds
 /// its menu.
 private struct IslandGrip: View {
-    let isResting: Bool
-
+    @Environment(IslandController.self) private var islands
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Read here, so only the grip follows the pointer and the rail's rest.
+    private var isResting: Bool {
+        islands.favoritesGripRests
+    }
 
     private typealias Placement = ControlIslandPlacement
 
