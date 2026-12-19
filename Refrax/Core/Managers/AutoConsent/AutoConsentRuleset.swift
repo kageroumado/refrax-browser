@@ -64,6 +64,12 @@ struct ConsentRule: Codable, Sendable, Identifiable, Equatable {
     /// performed inside the matched iframe.
     let frame: String?
 
+    /// Whether the rule recognizes banners by naming habit rather than by one CMP's own markup.
+    ///
+    /// Words like `cookie-banner` also turn up on elements that are no banner, so a heuristic rule
+    /// skips any match that holds the page itself and clicks only buttons inside the banner it found.
+    let heuristic: Bool?
+
     init(
         name: String,
         match: [String] = ["*"],
@@ -73,6 +79,7 @@ struct ConsentRule: Codable, Sendable, Identifiable, Equatable {
         hide: [String] = [],
         delay: Int? = nil,
         frame: String? = nil,
+        heuristic: Bool? = nil,
     ) {
         self.name = name
         self.match = match
@@ -82,6 +89,7 @@ struct ConsentRule: Codable, Sendable, Identifiable, Equatable {
         self.hide = hide
         self.delay = delay
         self.frame = frame
+        self.heuristic = heuristic
     }
 }
 
