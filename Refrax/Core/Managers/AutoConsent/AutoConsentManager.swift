@@ -167,10 +167,22 @@ final class AutoConsentManager {
     // MARK: - Script Generation
 
     private func generateInjectionScript() -> String {
+        Self.injectionScript(rules: ruleset.rules)
+    }
+
+    /// The script that finds and dismisses cookie banners on a page with `rules`.
+    ///
+    /// A rule's selectors are written against banners, but a page can carry the same words elsewhere:
+    /// a body class such as `cookie-banner-open`, or a utility class whose value names a variable
+    /// (`pb-[var(--cookie-banner-clearance)]`). The script therefore counts a substring match only when
+    /// a class or id name holds it, never hides the document's root or body, and, for rules marked
+    /// ``ConsentRule/heuristic``, leaves alone any element that holds the page itself and clicks only
+    /// buttons inside the banner it found.
+    static func injectionScript(rules: [ConsentRule]) -> String {
         // Encode rules as JSON for the script
         let rulesJSON: String
         do {
-            let data = try JSONEncoder().encode(ruleset.rules)
+            let data = try JSONEncoder().encode(rules)
             rulesJSON = String(data: data, encoding: .utf8) ?? "[]"
         } catch {
             Logger.error("Failed to encode AutoConsent rules: \(error)", category: Logger.tabs)
@@ -182,7 +194,7 @@ final class AutoConsentManager {
           'use strict';
         
           const RULES = \(rulesJSON);
-          const HANDLER_NAME = '\(Self.messageHandlerName)';
+          const HANDLER_NAME = '\(messageHandlerName)';
         
           // Track whether autoconsent is enabled for this page (checked with native)
           let siteEnabled = null;
@@ -198,47 +210,83 @@ final class AutoConsentManager {
             return rect.width > 0 && rect.height > 0;
           }
         
-          // Utility: Find first visible element matching any selector
-          function findVisible(selectors, root = document) {
+          // Substring tests on class and id, as rules write them: [class*='cookie-banner'], [id*='gdpr' i]
+          const SUBSTRING_TEST = /\\[(class|id)\\*=(['"])(.*?)\\2(\\s+i)?\\]/g;
+
+          // Utility: Whether a substring selector matched through a class or id name.
+          // Utility classes carry arbitrary values in brackets, e.g. pb-[var(--cookie-banner-clearance)];
+          // a word found only inside one names a variable, not the element.
+          function matchesByName(el, sel) {
+            for (const [, attr, , needle, insensitive] of sel.matchAll(SUBSTRING_TEST)) {
+              const fold = (s) => (insensitive ? s.toLowerCase() : s);
+              const value = fold(el.getAttribute(attr) || '');
+              const word = fold(needle);
+              if (!value.includes(word)) continue; // This test is on another element of the selector
+              const named = value.split(/\\s+/).some((name) => name.includes(word) && !/[\\[\\]()]/.test(name));
+              if (!named) return false;
+            }
+            return true;
+          }
+
+          // Utility: Whether an element is the page rather than something on it:
+          // the root or body, anything around the main content, or a box that fills
+          // most of the viewport and contains most of the document.
+          function holdsPage(el) {
+            if (el === document.documentElement || el === document.body) return true;
+            const content = 'main, article, [role="main"]';
+            if (el.matches(content) || el.querySelector(content)) return true;
+            if (!document.body) return false;
+            const total = document.body.getElementsByTagName('*').length;
+            if (el.getElementsByTagName('*').length * 2 < total) return false;
+            const rect = el.getBoundingClientRect();
+            const width = Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0);
+            const height = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+            if (width <= 0 || height <= 0) return false;
+            return width * height * 2 >= window.innerWidth * window.innerHeight;
+          }
+
+          // Utility: Elements a rule's selectors match, without the ones that only look like a match
+          function matching(selectors, rule, root = document) {
+            const found = [];
             for (const sel of selectors) {
               try {
-                const els = root.querySelectorAll(sel);
-                for (const el of els) {
-                  if (isVisible(el)) return el;
+                for (const el of root.querySelectorAll(sel)) {
+                  if (el === document.documentElement || el === document.body) continue;
+                  if (!matchesByName(el, sel)) continue;
+                  if (rule.heuristic && holdsPage(el)) continue;
+                  found.push(el);
                 }
               } catch (e) {
                 // Invalid selector, skip
+              }
+            }
+            return found;
+          }
+
+          // Utility: Find first visible element matching any selector under any of the roots
+          function findVisible(selectors, roots) {
+            for (const sel of selectors) {
+              for (const root of roots) {
+                try {
+                  const els = root.querySelectorAll(sel);
+                  for (const el of els) {
+                    if (isVisible(el)) return el;
+                  }
+                } catch (e) {
+                  // Invalid selector, skip
+                }
               }
             }
             return null;
           }
-        
-          // Utility: Check if any selector matches
-          function anyMatch(selectors, root = document) {
-            for (const sel of selectors) {
-              try {
-                if (root.querySelector(sel)) return true;
-              } catch (e) {
-                // Invalid selector, skip
-              }
-            }
-            return false;
-          }
-        
+
           // Utility: Hide elements matching selectors
-          function hideElements(selectors, root = document) {
-            for (const sel of selectors) {
-              try {
-                const els = root.querySelectorAll(sel);
-                for (const el of els) {
-                  el.style.setProperty('display', 'none', 'important');
-                }
-              } catch (e) {
-                // Invalid selector, skip
-              }
+          function hideElements(selectors, rule, root = document) {
+            for (const el of matching(selectors, rule, root)) {
+              el.style.setProperty('display', 'none', 'important');
             }
           }
-        
+
           // Post message to native; resolves with native's reply
           function postMessage(type, data) {
             try {
@@ -251,7 +299,8 @@ final class AutoConsentManager {
           // Process a single rule
           function processRule(rule) {
             // Check if CMP is detected
-            if (!anyMatch(rule.detect)) return false;
+            const banners = matching(rule.detect, rule);
+            if (banners.length === 0) return false;
         
             // Get the context (might be an iframe)
             let context = document;
@@ -268,13 +317,17 @@ final class AutoConsentManager {
               }
             }
         
+            // A heuristic rule knows its banner only by name, so its buttons are the ones inside it;
+            // anywhere else the same selectors find the page's own buttons
+            const roots = rule.heuristic ? banners : [context];
+
             // Try reject buttons first
-            let clicked = findVisible(rule.reject, context);
+            let clicked = findVisible(rule.reject, roots);
             let action = 'reject';
         
             // Fall back to accept if no reject found
             if (!clicked && rule.accept && rule.accept.length > 0) {
-              clicked = findVisible(rule.accept, context);
+              clicked = findVisible(rule.accept, roots);
               action = 'accept';
             }
         
@@ -288,7 +341,7 @@ final class AutoConsentManager {
         
               // Hide any remaining overlay elements
               if (rule.hide && rule.hide.length > 0) {
-                setTimeout(() => hideElements(rule.hide, context), 100);
+                setTimeout(() => hideElements(rule.hide, rule, context), 100);
               }
         
               return true;
@@ -296,7 +349,7 @@ final class AutoConsentManager {
         
             // No clickable button found, just hide if possible
             if (rule.hide && rule.hide.length > 0) {
-              hideElements(rule.hide, context);
+              hideElements(rule.hide, rule, context);
               postMessage('action', {
                 rule: rule.name,
                 action: 'hide',
@@ -334,7 +387,7 @@ final class AutoConsentManager {
             observer = new MutationObserver(() => {
               if (processed || siteEnabled === false) return;
               for (const rule of RULES) {
-                if (anyMatch(rule.detect)) {
+                if (matching(rule.detect, rule).length > 0) {
                   const delay = rule.delay || 500;
                   setTimeout(() => {
                     if (!processed && siteEnabled !== false && processRule(rule)) {
