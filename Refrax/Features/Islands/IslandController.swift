@@ -389,8 +389,6 @@ final class IslandController {
         defaults.set(true, forKey: Self.startHintKey)
     }
 
-    /// An island's frame in the layer: its corner where it was put, as a share of the area, held
-    /// inside the area. The corner stays put as the island grows or shrinks.
     /// Row `tabID`'s frame in the window's content, after `island`'s scroll; nil while the row
     /// is scrolled out of the island or the island shows icons only.
     func windowRowFrame(of tabID: UUID, in island: Island) -> (x: Double, y: Double, width: Double, height: Double)? {
@@ -402,6 +400,8 @@ final class IslandController {
         return (row.minX, row.minY, row.width, row.height)
     }
 
+    /// An island's frame in the layer: its corner where it was put, as a share of the area, held
+    /// inside the area. The corner stays put as the island grows or shrinks.
     func frame(of island: Island) -> CGRect {
         if island.placement.iconsOnly, let rail = iconRailFrames[island.id] {
             let reserve = island.headerReserve
