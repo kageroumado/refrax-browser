@@ -249,7 +249,10 @@ struct RefraxPreviewModifier: PreviewModifier {
             appUpdateManager: AppUpdateManager(settings: settings),
             floatingTourManager: floatingTourManager,
             engineRegistry: EngineRegistry(applicationSupport: FileManager.default.temporaryDirectory),
-            islandController: IslandController(windowState: windowState, tabManager: tabManager, groupManager: groupManager, canvas: tabCanvasManager, pagePool: pagePool),
+            islandController: IslandController(
+                windowState: windowState, tabManager: tabManager, groupManager: groupManager, canvas: tabCanvasManager, pagePool: pagePool,
+                layoutPreference: .shared,
+            ),
         )
     }
 

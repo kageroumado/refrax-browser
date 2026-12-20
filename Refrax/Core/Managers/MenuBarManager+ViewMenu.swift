@@ -459,7 +459,7 @@ extension MenuBarManager {
 
     @objc
     func toggleFloatingTabs(_: Any?) {
-        activeWindowController?.tabCanvasManager.toggleFloatingTabs()
+        activeWindowController?.toggleTabList()
     }
 
     @objc
@@ -563,8 +563,7 @@ extension MenuBarManager {
         }
 
         if let islandsItem = menu.item(withTag: MenuItemTag.islands.rawValue) {
-            let stay = activeWindowController?.tabCanvasManager.floatingVisibility.isLatched == true
-            islandsItem.title = stay ? "Hide Islands" : "Show Islands"
+            islandsItem.title = activeWindowController?.tabListToggleTitle ?? "Show Islands"
         }
 
         if let edgeHidingItem = menu.item(withTag: MenuItemTag.browserControlsEdgeHiding.rawValue) {

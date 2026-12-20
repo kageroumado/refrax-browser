@@ -123,11 +123,12 @@ struct ActionsProvider: CommandLensSuggestionProvider {
             "overview", "see all tabs", "floating tabs",
         ]
         if FuzzyMatcher.match(query: query, against: islandsTerms) >= FuzzyMatcher.minimumMatchScore {
-            let canvas = (windowState?.window?.windowController as? RefraxWindowController)?.tabCanvasManager
+            let controller = windowState?.window?.windowController as? RefraxWindowController
+            let usesSidebar = controller?.islandController.usesSidebar == true
             results.append(CommandLensSuggestion(
                 type: .appAction(.toggleTabCanvas),
-                text: canvas?.floatingVisibility.isLatched == true ? "Hide Islands" : "Show Islands",
-                description: "The tabs of this space, over the page  ⌘S",
+                text: controller?.tabListToggleTitle ?? "Show Islands",
+                description: usesSidebar ? "The tabs of this space, beside the page  ⌘S" : "The tabs of this space, over the page  ⌘S",
                 iconName: ControlIslandItem.floatingTabs.symbol,
                 groupHeader: nil,
                 isRemovable: false,

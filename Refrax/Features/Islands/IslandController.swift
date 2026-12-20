@@ -150,6 +150,8 @@ final class IslandController {
         var filtered: Set<UUID>?
         /// The favorites island's rows, followed as favorites are added, removed, and reordered.
         var favorites: [UUID]
+        /// The islands are docked in the sidebar, which shows each with its titles.
+        var sidebar: Bool
     }
 
     // MARK: - State
@@ -196,7 +198,13 @@ final class IslandController {
 
     /// A point in an island's frame, moved into its rows' unscrolled coordinates.
     func rowPoint(_ local: CGPoint, in island: Island) -> CGPoint {
-        CGPoint(x: local.x, y: local.y + (scrollOffsets[island.id] ?? 0))
+        CGPoint(x: local.x, y: local.y + rowScroll(of: island))
+    }
+
+    /// How far `island`'s own rows are scrolled. Docked in the sidebar an island shows all its
+    /// rows and the sidebar's column scrolls instead.
+    func rowScroll(of island: Island) -> CGFloat {
+        usesSidebar ? 0 : scrollOffsets[island.id] ?? 0
     }
     /// The island being moved, drawn over the others.
     var draggedIslandID: UUID?
@@ -232,6 +240,14 @@ final class IslandController {
     private(set) var bounds: CGRect = .zero
     /// The page's area, for the moves that need it.
     @ObservationIgnored private(set) var viewportFrame: CGRect = .zero
+    /// The sidebar's whole frame and its scrolling column's, in the layer, while it is on screen.
+    private(set) var sidebarFrame: CGRect = .zero
+    private(set) var sidebarViewport: CGRect = .zero
+    /// How far the sidebar's column is scrolled, so a drop lands on the row under the pointer.
+    @ObservationIgnored var sidebarScroll: CGFloat = 0
+    /// The sidebar view on screen now: the one whose leaving clears the frames above, so a
+    /// sidebar leaving after a new one appeared leaves the new one's frames.
+    @ObservationIgnored var sidebarOwner: UUID?
     /// The last current tab of each island, where a crossing lands.
     @ObservationIgnored private var lastTab: [UUID: UUID] = [:]
     @ObservationIgnored private var captures: [UUID: NSImage] = [:]
@@ -244,15 +260,17 @@ final class IslandController {
     @ObservationIgnored private var spaceID: UUID?
     @ObservationIgnored private var activatedHere: UUID?
 
-    @ObservationIgnored private unowned let windowState: WindowState
+    @ObservationIgnored unowned let windowState: WindowState
     @ObservationIgnored private unowned let tabManager: TabManager
     @ObservationIgnored private unowned let groupManager: TabGroupManager
-    @ObservationIgnored private unowned let canvas: TabCanvasManager
+    @ObservationIgnored unowned let canvas: TabCanvasManager
     @ObservationIgnored private unowned let pagePool: WebPagePool
+    /// Islands over the page or the sidebar, shared by every window on this Mac.
+    @ObservationIgnored let layoutPreference: TabLayoutPreference
 
     init(
         windowState: WindowState, tabManager: TabManager, groupManager: TabGroupManager, canvas: TabCanvasManager, pagePool: WebPagePool,
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults = .standard, layoutPreference: TabLayoutPreference? = nil,
     ) {
         self.windowState = windowState
         self.tabManager = tabManager
@@ -260,6 +278,7 @@ final class IslandController {
         self.canvas = canvas
         self.pagePool = pagePool
         self.defaults = defaults
+        self.layoutPreference = layoutPreference ?? TabLayoutPreference(defaults: nil)
         self.startHintDismissed = defaults.bool(forKey: Self.startHintKey)
     }
 
@@ -280,6 +299,7 @@ final class IslandController {
             SyncKey(
                 spaceID: windowState.activeSpaceID, tabListVersion: tabManager.state.tabListVersion, activeTabID: windowState.activeTabID,
                 filtered: self?.filteredTabIDs(), favorites: self?.favoriteTabs.map(\.id) ?? [],
+                sidebar: self?.usesSidebar ?? false,
             )
         }
         tasks.append(Task(name: "Follow the space's islands") { [weak self] in
@@ -359,6 +379,9 @@ final class IslandController {
 
     /// The islands on screen now.
     var visibleIslands: [Island] {
+        if usesSidebar {
+            return showsSidebar ? islands : []
+        }
         guard !windowState.isSpaceLocked, !windowState.showsCenteredLens, !windowState.isDetailTrayVisible else { return [] }
         return islands.filter { isRevealed || $0.placement.isPinned || $0.id == emergingIslandID || $0.id == heldControlsIslandID }
     }
@@ -368,7 +391,10 @@ final class IslandController {
     }
 
     private func geometry(for island: Island, grip: Bool) -> IslandGeometry {
-        IslandGeometry(
+        if usesSidebar {
+            return IslandGeometry(iconsOnly: false, gapRows: island.layout.pinnedGapRows, columnWidth: sidebarViewport.width)
+        }
+        return IslandGeometry(
             iconsOnly: island.placement.iconsOnly, gapRows: island.layout.pinnedGapRows,
             gripHeight: grip ? ControlIslandPlacement.rowHeight : 0,
         )
@@ -377,7 +403,7 @@ final class IslandController {
     /// The loose tabs' island the one-time hint stands beside: while the space has no island
     /// but that one, with tabs enough to pull one out, it shows, and no row is on its way.
     var startHintIsland: Island? {
-        guard !startHintDismissed, filter == nil, draggedTabID == nil, !islands.contains(where: { $0.kind == .group }),
+        guard !usesSidebar, !startHintDismissed, filter == nil, draggedTabID == nil, !islands.contains(where: { $0.kind == .group }),
               let island = visibleIslands.first(where: \.isDefault), island.tabIDs.count >= 2 else { return nil }
         return island
     }
@@ -395,8 +421,9 @@ final class IslandController {
         guard !island.placement.iconsOnly, let index = island.rows.firstIndex(of: .tab(tabID)) else { return nil }
         let frame = frame(of: island)
         let row = geometry(for: island).rowFrame(index)
-            .offsetBy(dx: frame.minX, dy: frame.minY - (scrollOffsets[island.id] ?? 0))
-        guard frame.contains(CGPoint(x: row.midX, y: row.midY)) else { return nil }
+            .offsetBy(dx: frame.minX, dy: frame.minY - rowScroll(of: island))
+        let center = CGPoint(x: row.midX, y: row.midY)
+        guard frame.contains(center), !usesSidebar || sidebarViewport.contains(center) else { return nil }
         return (row.minX, row.minY, row.width, row.height)
     }
 
@@ -411,6 +438,9 @@ final class IslandController {
     }
 
     private func titleFrame(of island: Island) -> CGRect {
+        if usesSidebar {
+            return sidebarLayout.frames[island.id] ?? CGRect(x: sidebarViewport.minX, y: sidebarViewport.maxY, width: sidebarViewport.width, height: 0)
+        }
         if let frame = automaticArrangement?.frames[island.id] {
             return CGRect(origin: frame.origin, size: CGSize(width: geometry(for: island).width, height: frame.height))
         }
@@ -426,6 +456,10 @@ final class IslandController {
     /// The header and tab-list bounds in browser coordinates.
     func fullFrame(of island: Island) -> CGRect {
         let frame = frame(of: island)
+        if usesSidebar {
+            let reserve = IslandGeometry.sidebarHeaderHeight
+            return CGRect(x: frame.minX, y: frame.minY - reserve, width: frame.width, height: frame.height + reserve)
+        }
         let reserve = island.headerReserve
         let width = island.placement.iconsOnly ? frame.width : max(frame.width, IslandGeometry.titleWidth)
         let x = min(frame.minX, max(area.minX, area.maxX - width))
@@ -537,7 +571,7 @@ final class IslandController {
 
     /// Puts the Favorites island back where it first stood: under the control rail.
     func resetFavoritesPosition() {
-        guard let index = islands.firstIndex(where: \.isFavorites) else { return }
+        guard !usesSidebar, let index = islands.firstIndex(where: \.isFavorites) else { return }
         islands[index].placement.x = 0
         islands[index].placement.y = 0
         islands[index].placement.railPlacement = nil
@@ -576,6 +610,9 @@ final class IslandController {
     /// its islands over the page, so only the islands that show without it count while it
     /// lasts and the page keeps its layout.
     var navigationInset: CGFloat {
+        if usesSidebar {
+            return sidebarIsDocked && !windowState.isSpaceLocked ? layoutPreference.sidebarWidth : 0
+        }
         let besidePage = canvas.isMomentaryNavigation
             ? visibleIslands.contains { $0.placement.isPinned || $0.id == emergingIslandID || $0.id == heldControlsIslandID }
             : !visibleIslands.isEmpty
@@ -608,12 +645,15 @@ final class IslandController {
     /// An island's pill shows while the pointer is on the island or near it, while its
     /// controls are in use, and while it is moved; latched or pinned, it rests out of sight.
     func showsHeader(of islandID: UUID) -> Bool {
-        hoveredIslandID == islandID || nearIslandID == islandID || heldControlsIslandID == islandID || draggedIslandID == islandID
+        usesSidebar || hoveredIslandID == islandID || nearIslandID == islandID || heldControlsIslandID == islandID || draggedIslandID == islandID
     }
 
     /// Where the islands layer takes clicks and drops: every island on screen, its pill's room
     /// included, and the filter's word. Everywhere else they reach the page.
     var hitFrames: [CGRect] {
+        if usesSidebar {
+            return showsSidebar && !sidebarFrame.isEmpty ? [sidebarFrame] : []
+        }
         // Favorites away with the rail take no clicks.
         let away = favoritesAreAway
         return visibleIslands.filter { !($0.isFavorites && away) }.map(fullFrame(of:)) + [filterBadgeFrame].compactMap(\.self)
@@ -680,16 +720,24 @@ final class IslandController {
     }
 
     /// The tab a step in `direction` reaches from the current row: the row above or below
-    /// it. Left and right lead only to other islands.
+    /// it, and in the sidebar's one list, past the island's ends into the next island. Left
+    /// and right lead only to other islands.
     func destination(toward direction: TableDirection) -> Tab? {
         guard let current = currentTab, let island = island(holding: current.id),
               let index = island.tabIDs.firstIndex(of: current.id) else { return nil }
-        let next: Int? = switch direction {
-        case .up: index > 0 ? index - 1 : nil
-        case .down: index + 1 < island.tabIDs.count ? index + 1 : nil
-        case .left, .right: nil
+        let step = switch direction {
+        case .up: -1
+        case .down: 1
+        case .left, .right: 0
         }
-        return next.flatMap { tab(for: island.tabIDs[$0]) }
+        guard step != 0 else { return nil }
+        if island.tabIDs.indices.contains(index + step) {
+            return tab(for: island.tabIDs[index + step])
+        }
+        guard usesSidebar else { return nil }
+        // Every island counts, the sidebar shown or put away.
+        let columns = islands.map { IslandKeyboardNavigator.Column(id: $0.id, tabIDs: $0.tabIDs) }
+        return IslandKeyboardNavigator.row(beyond: island.id, by: step, in: columns).flatMap(tab(for:))
     }
 
     /// The island in `direction` from the current one, by their places on the window.
@@ -787,9 +835,14 @@ final class IslandController {
                 state.islands[source.id] = IslandPlacement(x: nextOrigin.x, y: nextOrigin.y)
                 changed = true
             }
-            let placement = state.islands[source.id]!
+            var placement = state.islands[source.id]!
             if source.kind != .favorites {
                 nextOrigin.x = min(0.9, placement.x + Layout.newIslandOffset)
+            }
+            // Docked in the sidebar every island shows its titles; the placement kept for the
+            // islands over the page is left as it is.
+            if usesSidebar {
+                placement.iconsOnly = false
             }
             built.append(Island(
                 id: source.id, title: source.title, colorString: source.color, iconName: source.icon, layout: source.layout,
@@ -856,6 +909,16 @@ final class IslandController {
 
     func updateViewport(_ frame: CGRect) {
         viewportFrame = frame
+    }
+
+    /// Keeps the sidebar's frames, in the layer, as it lays itself out.
+    func updateSidebar(frame: CGRect, viewport: CGRect) {
+        if sidebarFrame != frame {
+            sidebarFrame = frame
+        }
+        if sidebarViewport != viewport {
+            sidebarViewport = viewport
+        }
     }
 
     // MARK: - Moving between pages
@@ -1057,7 +1120,7 @@ final class IslandController {
     /// at the islands' first place, right of the rail; `nil` while no filter is on or no
     /// island could show.
     func filterBadgeOrigin(size: CGSize, gap: CGFloat) -> CGPoint? {
-        guard filter != nil, isRevealed || !visibleIslands.isEmpty, !windowState.isSpaceLocked, !windowState.isDetailTrayVisible,
+        guard !usesSidebar, filter != nil, isRevealed || !visibleIslands.isEmpty, !windowState.isSpaceLocked, !windowState.isDetailTrayVisible,
               !windowState.showsCenteredLens else { return nil }
         if let island = visibleIslands.first {
             return IslandDropPlacement.hintOrigin(beside: fullFrame(of: island), size: size, gap: gap, in: area)
@@ -1142,6 +1205,7 @@ final class IslandController {
             key, columns: columns,
             neighbor: { [self] id, direction in island(id).flatMap { island(toward: direction, from: $0)?.id } },
             title: { [self] id in tab(for: id)?.displayTitle ?? "" },
+            continuous: usesSidebar,
         )
         keyboard = navigator
         update(\.keyboardCursorID, to: navigator.cursor)
@@ -1243,8 +1307,7 @@ final class IslandController {
         // A row lifted while its page was previewed takes the preview with it.
         update(\.previewedTabID, to: nil)
         update(\.rowGhost, to: RowGhost(tabID: tabID, point: point))
-        let reach = IslandGeometry.padding
-        guard let target = visibleIslands.first(where: { frame(of: $0).insetBy(dx: -reach, dy: -reach).contains(point) }) else {
+        guard let target = island(at: point, reach: IslandGeometry.padding) else {
             update(\.drop, to: nil)
             // A favorite belongs to every space: off the islands it is no card and starts no
             // island, so it goes back to its row.
@@ -1594,7 +1657,7 @@ final class IslandController {
     /// The island under `point`, within `reach` of its glass, and the row a drop there goes
     /// before: the rows as scrolled, the row under the pointer.
     func dropTarget(at point: CGPoint, reach: CGFloat = IslandGeometry.padding) -> IslandDrop? {
-        guard let island = visibleIslands.first(where: { frame(of: $0).insetBy(dx: -reach, dy: -reach).contains(point) }) else { return nil }
+        guard let island = island(at: point, reach: reach) else { return nil }
         let frame = frame(of: island)
         return dropTarget(on: island.id, local: CGPoint(x: point.x - frame.minX, y: point.y - frame.minY))
     }
@@ -1701,6 +1764,7 @@ final class IslandController {
     }
 
     func moveIsland(_ islandID: UUID, to origin: CGPoint) {
+        guard !usesSidebar else { return }
         if state.automaticallyArranged {
             useFreePlacement(keepingArrangement: true)
         }
@@ -1742,6 +1806,7 @@ final class IslandController {
 
     /// The move is over: the island's place is kept, and the others keep clear of it.
     func endIslandMove(keeping islandID: UUID? = nil) {
+        guard !usesSidebar else { return }
         if islandID == Island.favoritesID {
             // Let go at the seam under the rail, the Favorites island couples there again.
             if favoritesCoupleOnRelease, let index = islands.firstIndex(where: \.isFavorites) {
@@ -1789,7 +1854,7 @@ final class IslandController {
     /// of the rail and the page card: an island over another moves below it, or beside it when
     /// there is no room below. The island being moved, or the current tab's, stays put.
     func resolveOverlaps(keeping keptID: UUID? = nil) {
-        guard draggedIslandID == nil, !area.isEmpty else { return }
+        guard !usesSidebar, draggedIslandID == nil, !area.isEmpty else { return }
         let kept = keptID ?? placingIslandID ?? currentTab.flatMap { island(holding: $0.id)?.id }
         let visible = islands.sorted { ($0.id == kept ? 0 : 1, $0.placement.y) < ($1.id == kept ? 0 : 1, $1.placement.y) }
         var frames = Dictionary(uniqueKeysWithValues: visible.map { ($0.id, fullFrame(of: $0)) })
@@ -1853,7 +1918,7 @@ final class IslandController {
     }
 
     func togglePin(_ islandID: UUID) {
-        guard let index = islands.firstIndex(where: { $0.id == islandID }) else { return }
+        guard !usesSidebar, let index = islands.firstIndex(where: { $0.id == islandID }) else { return }
         islands[index].placement.isPinned.toggle()
         state.islands[islandID] = islands[index].placement
         persist()
@@ -1865,7 +1930,7 @@ final class IslandController {
     }
 
     func setIconsOnly(_ compact: Bool, for islandID: UUID) {
-        guard let index = islands.firstIndex(where: { $0.id == islandID }) else { return }
+        guard !usesSidebar, let index = islands.firstIndex(where: { $0.id == islandID }) else { return }
         islands[index].placement.iconsOnly = compact
         // The Favorites island with no place of its own is coupled under the rail, and stays so.
         if compact, islands[index].placement.railPlacement == nil, !islands[index].isFavorites {

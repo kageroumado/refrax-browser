@@ -18,6 +18,11 @@ struct FavoritesIslandMenu {
         let id = island.id
         let windowState = windowState
         let hidesAtEdge = windowState.controlIsland.configuration.favoritesHideAtEdge
+        let allFavorites = MenuAction("favorites.all", "All Favorites", symbol: "star", group: .island) { windowState.showDetailTray(.favorites) }
+        // Docked in the sidebar the favorites have no shape or place of their own to choose.
+        if islands.usesSidebar {
+            return [allFavorites]
+        }
         return [
             MenuAction(
                 "favorites.titles", island.placement.iconsOnly ? "Show Favorites with Titles" : "Show Favorites as Icons",
@@ -35,7 +40,7 @@ struct FavoritesIslandMenu {
             MenuAction("favorites.resetPosition", Self.resetPositionTitle, symbol: "arrow.counterclockwise", group: .island) {
                 islands.resetFavoritesPosition()
             },
-            MenuAction("favorites.all", "All Favorites", symbol: "star", group: .island) { windowState.showDetailTray(.favorites) },
+            allFavorites,
         ]
     }
 
@@ -45,7 +50,7 @@ struct FavoritesIslandMenu {
         return MenuTree(sections: [
             MenuTree.Section(nodes: actions.dropLast().map { .action($0) }),
             MenuTree.Section(nodes: actions.suffix(1).map { .action($0) }),
-        ])
+        ].filter { !$0.nodes.isEmpty })
     }
 }
 

@@ -49,10 +49,7 @@ struct IslandHeader: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            IslandDragSurface(islandID: island.id)
-        }
-        .windowGlassSurface(tint: windowState.controlIslandTint)
+        .modifier(IslandHeaderSurface(islandID: island.id, docked: islands.usesSidebar, tint: windowState.controlIslandTint))
         .opacity(isShown ? 1 : 0)
         .allowsHitTesting(isShown)
         .animation(.easeOut(duration: Layout.fade), value: isShown)
@@ -126,7 +123,9 @@ struct IslandHeader: View {
                     }
             }
             Spacer(minLength: 8)
-            pinButton
+            if !islands.usesSidebar {
+                pinButton
+            }
             menuButton
             if !island.isFavorites {
                 newTabButton
@@ -204,18 +203,24 @@ struct IslandHeader: View {
             menu.addItem(item)
         }
         let id = island.id
-        add(islands.state.automaticallyArranged ? "Use Free Island Placement" : "Arrange All Islands Along Left Edge", to: menu) {
-            if islands.state.automaticallyArranged {
-                islands.useFreePlacement()
-            } else {
-                islands.arrangeAutomatically()
+        // Docked in the sidebar, an island has no place or shape of its own to choose.
+        let floats = !islands.usesSidebar
+        if floats {
+            add(islands.state.automaticallyArranged ? "Use Free Island Placement" : "Arrange All Islands Along Left Edge", to: menu) {
+                if islands.state.automaticallyArranged {
+                    islands.useFreePlacement()
+                } else {
+                    islands.arrangeAutomatically()
+                }
             }
         }
         if !island.isFavorites {
             add("New Tab in \(island.title)", to: menu) { islands.addTab(to: id) }
         }
-        add(island.placement.iconsOnly ? "Show Titles" : "Show as Icon Rail", to: menu) { islands.toggleIconsOnly(id) }
-        add("Keep on Screen", to: menu, state: island.placement.isPinned ? .on : .off) { islands.togglePin(id) }
+        if floats {
+            add(island.placement.iconsOnly ? "Show Titles" : "Show as Icon Rail", to: menu) { islands.toggleIconsOnly(id) }
+            add("Keep on Screen", to: menu, state: island.placement.isPinned ? .on : .off) { islands.togglePin(id) }
+        }
         let only = NSMenu(title: "Show Only")
         add("All Tabs", to: only, state: islands.filter == nil ? .on : .off) { islands.setFilter(nil) }
         only.addItem(.separator())
@@ -296,5 +301,25 @@ struct IslandHeader: View {
     private func endRename() {
         isRenaming = false
         islands.holdControls(island.id, false)
+    }
+}
+
+/// An island's header surface: rounded glass that moves the island, over the page; in the
+/// sidebar, the sidebar's own background, where the island stays in its place.
+private struct IslandHeaderSurface: ViewModifier {
+    let islandID: UUID
+    let docked: Bool
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        if docked {
+            content
+        } else {
+            content
+                .background {
+                    IslandDragSurface(islandID: islandID)
+                }
+                .windowGlassSurface(tint: tint)
+        }
     }
 }

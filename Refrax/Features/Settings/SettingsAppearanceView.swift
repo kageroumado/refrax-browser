@@ -5,11 +5,30 @@ import SwiftUI
 struct AppearanceSettingsView: View {
     @Environment(BrowserSettings.self) private var settings
     let highlightedItemId: String?
+    private let tabLayout = TabLayoutPreference.shared
 
     var body: some View {
         @Bindable var settings = settings
 
         Form {
+            // MARK: - Tabs
+
+            Section {
+                Picker("Tabs", selection: Binding { tabLayout.layout } set: { tabLayout.setLayout($0) }) {
+                    ForEach(TabLayout.allCases) { layout in
+                        Text(layout.title).tag(layout)
+                    }
+                }
+                .pickerStyle(.radioGroup)
+                .highlightable(id: "appearance.tabLayout", highlightedItemId: highlightedItemId)
+            } header: {
+                Text("Tabs")
+            } footer: {
+                Text(tabLayout.usesSidebar
+                    ? "Your tabs stay in a sidebar beside the page, with the address above them. ⌘S hides and shows it."
+                    : "Your tabs float over the page as islands. ⌘S shows and hides them.")
+            }
+
             // MARK: - Window Appearance
 
             Section {

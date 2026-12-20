@@ -113,11 +113,18 @@ struct PageAddressField: View {
                     engineName: descriptor.map { "\($0.displayName) (\($0.engineVersion))" } ?? engineID.rawValue,
                 )
             }
-            Text(url?.safeDisplayDomain ?? "")
-                .font(.system(size: Constants.Typography.bodyMediumSize))
-                .foregroundStyle(domainColor)
-                .lineLimit(1)
-                .truncationMode(.head)
+            if let url {
+                Text(url.safeDisplayDomain)
+                    .font(.system(size: Constants.Typography.bodyMediumSize))
+                    .foregroundStyle(domainColor)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            } else if onEdit != nil {
+                Text("Search or enter address")
+                    .font(.system(size: Constants.Typography.bodyMediumSize))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
         }
     }
 

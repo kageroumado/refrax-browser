@@ -18,6 +18,11 @@ extension TabCanvasManager {
     /// The rail, while the island shows it and stays; a column on its side starts past it. A
     /// rail that hides at the edge reserves nothing, so revealing it never moves the column.
     var dockRail: CGRect? {
+        // The docked sidebar stands at the leading edge where the rail would.
+        if let islands = windowState.islandController, islands.usesSidebar {
+            let width = islands.navigationInset
+            return width > 0 ? CGRect(x: 0, y: 0, width: width, height: max(1, islands.bounds.height)) : nil
+        }
         guard showsFloatingControls, windowState.controlIsland.hiddenEdge == nil else { return nil }
         let rail = windowState.controlIsland.railFrame
         return rail.isEmpty ? nil : rail

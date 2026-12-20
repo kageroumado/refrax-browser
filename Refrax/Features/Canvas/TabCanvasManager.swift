@@ -33,9 +33,10 @@ final class TabCanvasManager {
     }
 
     /// The control rail shows whenever the floating controls do: it is the window's chrome and
-    /// stays through a slab, which it never hides.
+    /// stays through a slab, which it never hides. The sidebar layout has its own chrome at
+    /// the top of the sidebar, and no rail.
     var showsControlIsland: Bool {
-        showsFloatingControls
+        showsFloatingControls && windowState.islandController?.usesSidebar != true
     }
 
     /// The floating layer appears while Control is held or its toolbar button is on.

@@ -126,6 +126,7 @@ final class RefraxWindowController: NSWindowController, NSWindowDelegate {
             groupManager: appDelegate.groupManager,
             canvas: tabCanvasManager,
             pagePool: appDelegate.pagePool,
+            layoutPreference: .shared,
         )
         let floatingTourManager = FloatingTourManager(windowState: windowState, canvas: tabCanvasManager, tabManager: appDelegate.tabManager)
         self.commandLensManager = CommandLensManager(
@@ -216,11 +217,12 @@ final class RefraxWindowController: NSWindowController, NSWindowDelegate {
         setupFileIslandLayer(contentView: contentView)
 
         observeWindowState()
+        observeSidebarWindowButtons()
         observeWebsiteColor()
         observeDetailTrayState()
         observeSpaceLockState()
         setupWindowSharingObserver()
-        hideStandardWindowButtons()
+        updateStandardWindowButtons()
         commandLensManager.setup()
     }
 
@@ -405,6 +407,23 @@ final class RefraxWindowController: NSWindowController, NSWindowDelegate {
     /// Opens the command lens (for new tab, search, etc.)
     func openCommandLens() {
         windowState.openCommandLens()
+    }
+
+    /// ⌘S: the islands over the page, or the sidebar put away and back.
+    func toggleTabList() {
+        if islandController.usesSidebar {
+            islandController.toggleSidebar()
+        } else {
+            tabCanvasManager.toggleFloatingTabs()
+        }
+    }
+
+    /// What ⌘S does next, for its menu item and the lens.
+    var tabListToggleTitle: String {
+        if islandController.usesSidebar {
+            return islandController.sidebarIsDocked ? "Hide Sidebar" : "Show Sidebar"
+        }
+        return tabCanvasManager.floatingVisibility.isLatched ? "Hide Islands" : "Show Islands"
     }
 
     /// Opens the centered Command Lens with its commits going to a Glimpse window (⌥⌘N).

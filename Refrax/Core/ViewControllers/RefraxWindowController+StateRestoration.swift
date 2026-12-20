@@ -148,7 +148,7 @@ extension RefraxWindowController {
         }
 
         updateWindowBackground()
-        hideStandardWindowButtons()
+        updateStandardWindowButtons()
     }
 }
 
@@ -157,7 +157,7 @@ extension RefraxWindowController {
 extension RefraxWindowController {
     func windowDidEnterFullScreen(_: Notification) {
         disableFullscreenTitlebarBackstop()
-        hideStandardWindowButtons()
+        updateStandardWindowButtons()
     }
 
     /// Disables the opaque backstop AppKit draws behind the fullscreen titlebar.
@@ -176,6 +176,6 @@ extension RefraxWindowController {
     }
 
     func windowDidExitFullScreen(_: Notification) {
-        hideStandardWindowButtons()
+        updateStandardWindowButtons()
     }
 }

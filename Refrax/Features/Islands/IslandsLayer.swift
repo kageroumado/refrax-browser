@@ -21,7 +21,11 @@ struct IslandsLayer: View {
             GlassEffectContainer {
                 ZStack(alignment: .topLeading) {
                     FloatingDockLayer(area: bounds)
-                    ForEach(islands.visibleIslands) { island in
+                    if islands.showsSidebar {
+                        IslandSidebar(bounds: bounds)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+                    ForEach(islands.floatingIslands) { island in
                         let frame = islands.fullFrame(of: island)
                         // The Favorites island away with the rail: past the window's edge, or
                         // faded in place under Reduce Motion.
@@ -83,7 +87,7 @@ struct IslandsLayer: View {
                     }
                     if let tabID = islands.previewedTabID, let tab = islands.tab(for: tabID),
                        let island = islands.visibleIslands.first(where: { $0.allTabIDs.contains(tabID) }) {
-                        RowPreview(tab: tab, islandFrame: islands.frame(of: island), bounds: bounds)
+                        RowPreview(tab: tab, anchor: islands.previewAnchor(of: tabID, in: island), bounds: bounds)
                             .zIndex(5)
                             .transition(.opacity)
                     }
@@ -93,6 +97,7 @@ struct IslandsLayer: View {
                 .animation(.easeOut(duration: 0.2), value: islands.startHintIsland?.id)
                 .animation(.easeOut(duration: 0.15), value: islands.filter)
                 .animation(.easeOut(duration: 0.15), value: islands.previewedTabID)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25), value: islands.showsSidebar)
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.28), value: islands.favoritesAreAway)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: islands.showsFavoritesGrip)
                 .animation(reduceMotion ? nil : .interactiveSpring(duration: 0.2), value: islands.favoritesPull)
@@ -109,6 +114,9 @@ struct IslandsLayer: View {
         .windowContainerShape()
         .ignoresSafeArea()
         .environment(\.colorScheme, settings.theme.colorScheme ?? colorScheme)
+        // With the rail away, the sidebar layout presents New Space, Edit and the confirmation
+        // to delete, whether or not the sidebar is on screen.
+        .modifier(SidebarSpaceSheets(isActive: islands.usesSidebar))
         // Hiding with the rail, the Favorites island is its companion: the pointer near it keeps
         // the rail, and the edge beside it brings both back.
         .onChange(of: islands.favoritesHideWithRail ? islands.favoritesCar ?? .zero : .zero, initial: true) { _, frame in
@@ -562,7 +570,7 @@ struct IslandFilterBadge: View {
 /// home address, on the current row and under the pointer: a house where a tab has its close,
 /// and on an icon-only row a house on the icon's corner, where a click on the current tab
 /// goes home. A hairline parts an island's pinned rows from the rows under them.
-private struct IslandTabRow: View, Equatable {
+struct IslandTabRow: View, Equatable {
     let tab: Tab
     let island: Island
     /// The row's place in the island, for the gap a drag opens.
@@ -895,7 +903,8 @@ private struct IslandTabRow: View, Equatable {
 /// it, with its title, on the side with room.
 private struct RowPreview: View {
     let tab: Tab
-    let islandFrame: CGRect
+    /// What the preview opens beside, from ``IslandController/previewAnchor(of:in:)``.
+    let anchor: CGRect
     let bounds: CGRect
 
     @Environment(IslandController.self) private var islands
@@ -910,9 +919,9 @@ private struct RowPreview: View {
     var body: some View {
         let width = Layout.size.width + 2 * Layout.padding
         let height = Layout.size.height + 2 * Layout.padding + 22
-        let right = islandFrame.maxX + Layout.gap
-        let x = right + width <= bounds.maxX ? right : islandFrame.minX - Layout.gap - width
-        let y = min(max(bounds.minY, islandFrame.minY), bounds.maxY - height)
+        let right = anchor.maxX + Layout.gap
+        let x = right + width <= bounds.maxX ? right : anchor.minX - Layout.gap - width
+        let y = min(max(bounds.minY, anchor.minY), bounds.maxY - height)
         let shape = RoundedRectangle(cornerRadius: Layout.cornerRadius, style: .continuous)
         VStack(spacing: 4) {
             Group {
@@ -982,6 +991,20 @@ struct PagePlaceholder: View {
                 .font(.system(size: Layout.faviconSize * 0.75))
                 .foregroundStyle(.secondary)
                 .frame(width: Layout.faviconSize, height: Layout.faviconSize)
+        }
+    }
+}
+
+/// The space sheets the control rail presents, presented by the islands layer while the rail
+/// is away for the sidebar.
+private struct SidebarSpaceSheets: ViewModifier {
+    let isActive: Bool
+
+    func body(content: Content) -> some View {
+        if isActive {
+            content.controlIslandSpaceSheets()
+        } else {
+            content
         }
     }
 }

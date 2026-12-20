@@ -1665,7 +1665,7 @@ final class CommandLensManager {
             case .openLocalDevices:
                 NSApp.typedDelegate.localDevicesWindowController.showWindow()
             case .toggleTabCanvas:
-                (windowState.window?.windowController as? RefraxWindowController)?.tabCanvasManager.toggleFloatingTabs()
+                (windowState.window?.windowController as? RefraxWindowController)?.toggleTabList()
             case .favoriteCurrentPage:
                 if let tab = windowState.focusedPage?.tab ?? windowState.activeTab, let bookmarks = tabManager.bookmarksManager {
                     ControlIslandTabActions(tab: tab, windowState: windowState, tabs: tabManager, bookmarks: bookmarks).toggleFavorite()

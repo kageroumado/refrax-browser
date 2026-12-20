@@ -67,9 +67,10 @@ struct FloatingStartPage: View {
     var body: some View {
         let island = windowState.controlIsland
         let bounds = windowBounds
-        // The light starts where the rail is: on the rail, or on the flap that marks it while
-        // it hides at the edge, so the beam keeps coming from the rail's side.
-        let source = island.lightSource
+        // The light starts where the lens is opened from: the sidebar's address field, or the
+        // rail, or the flap that marks the rail while it hides at the edge, so the beam keeps
+        // coming from the rail's side.
+        let source = islands.usesSidebar ? (islands.showsSidebar ? windowState.pageCardFrame : .zero) : island.lightSource
         let places = outlines(in: bounds, railFrame: source)
         let layout = PrismLayout(
             railLensFrame: .zero,
@@ -77,7 +78,7 @@ struct FloatingStartPage: View {
             lensFrame: lensCapsule,
             pageFrames: places.map(\.frame),
             bounds: bounds,
-            fallbackEdge: island.side,
+            fallbackEdge: islands.usesSidebar ? .left : island.side,
         )
         let sourceCenter = source.isEmpty ? layout.entry[0] : CGPoint(x: source.midX, y: source.midY)
         ZStack(alignment: .topLeading) {
@@ -91,7 +92,9 @@ struct FloatingStartPage: View {
             }
             column
             if showHints {
-                railNote(beside: island.railFrame, in: bounds)
+                if !islands.usesSidebar {
+                    railNote(beside: island.railFrame, in: bounds)
+                }
                 if let last = places.last, last.isPlaceholder {
                     placesNote(below: last)
                 }

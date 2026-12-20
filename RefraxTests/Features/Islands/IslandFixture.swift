@@ -11,21 +11,25 @@ final class IslandFixture {
     let window: WindowState
     let canvas: TabCanvasManager
     let islands: IslandController
+    /// Islands or the sidebar, kept in ``defaults``.
+    let layoutPreference: TabLayoutPreference
     /// The controller's own defaults, apart from the app's: what the hint keeps goes here.
     let defaults: UserDefaults
     let bounds = CGRect(x: 0, y: 0, width: 1_440, height: 1_080)
     let sharing = SharingCoordinator()
     private let suite = "IslandControllerTests.\(UUID().uuidString)"
 
-    init(defaults: UserDefaults? = nil) throws {
+    init(defaults: UserDefaults? = nil, layout: TabLayout = .islands) throws {
         self.env = try TabManagerTestEnvironment()
         self.space = env.makeSpace()
         self.window = env.makeActiveWindowState(with: space)
         self.canvas = TabCanvasManager(tabManager: env.tabManager, windowState: window, pagePool: env.pagePool)
         self.defaults = try defaults ?? #require(UserDefaults(suiteName: suite))
+        self.layoutPreference = TabLayoutPreference(defaults: self.defaults)
+        layoutPreference.setLayout(layout)
         self.islands = IslandController(
             windowState: window, tabManager: env.tabManager, groupManager: env.groupManager, canvas: canvas, pagePool: env.pagePool,
-            defaults: self.defaults,
+            defaults: self.defaults, layoutPreference: layoutPreference,
         )
         window.islandController = islands
         islands.start()

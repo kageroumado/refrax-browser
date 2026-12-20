@@ -25,6 +25,8 @@ nonisolated struct IslandGeometry: Equatable, Sendable {
     static var headerReserve: CGFloat {
         headerHeight + headerGap
     }
+    /// A header in the sidebar's column: a row's height, with the rows' own padding under it.
+    static let sidebarHeaderHeight: CGFloat = 30
     /// The largest share of the window's height an island takes before its rows scroll.
     static let maximumShare: CGFloat = 0.4
 
@@ -37,12 +39,14 @@ nonisolated struct IslandGeometry: Equatable, Sendable {
     /// The room under the rows for the grip that closes the Favorites icon rail: a control row,
     /// as the grip of the control rail has. Zero for an island with no grip.
     var gripHeight: CGFloat = 0
+    /// The sidebar's width, which a docked island fills; `nil` for an island of its own size.
+    var columnWidth: CGFloat?
 
     var cellHeight: CGFloat { iconsOnly ? ControlIslandPlacement.rowHeight : Self.rowHeight }
     var horizontalPadding: CGFloat { iconsOnly ? ControlIslandPlacement.horizontalInset : Self.padding }
 
     var width: CGFloat {
-        iconsOnly ? Self.iconWidth : Self.titleWidth
+        columnWidth ?? (iconsOnly ? Self.iconWidth : Self.titleWidth)
     }
 
     /// The height of `rows` rows, one at least, with the gaps among them, the grip, and the padding.

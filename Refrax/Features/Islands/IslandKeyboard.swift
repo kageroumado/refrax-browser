@@ -155,9 +155,12 @@ nonisolated struct IslandKeyboardNavigator: Equatable, Sendable {
     ///   - columns: The islands on screen, each its shown tab rows.
     ///   - neighbor: The island left or right of an island, by their places.
     ///   - title: A tab's title, for typing.
+    ///   - continuous: The columns read as one list, as in the sidebar: up and down go on
+    ///     past an island's first and last rows into the island before or after it.
     ///   - now: When the key came, for typing.
     mutating func handle(
-        _ key: IslandKey, columns: [Column], neighbor: (UUID, TableDirection) -> UUID?, title: (UUID) -> String, now: Date = .now,
+        _ key: IslandKey, columns: [Column], neighbor: (UUID, TableDirection) -> UUID?, title: (UUID) -> String,
+        continuous: Bool = false, now: Date = .now,
     ) -> Effect {
         if !key.isText {
             typed = ""
@@ -169,9 +172,15 @@ nonisolated struct IslandKeyboardNavigator: Equatable, Sendable {
         }
         switch key {
         case .up:
-            return move(to: index > 0 ? column.tabIDs[index - 1] : nil, columns: columns)
+            if index > 0 {
+                return move(to: column.tabIDs[index - 1], columns: columns)
+            }
+            return move(to: continuous ? Self.row(beyond: column.id, by: -1, in: columns) : nil, columns: columns)
         case .down:
-            return move(to: index + 1 < column.tabIDs.count ? column.tabIDs[index + 1] : nil, columns: columns)
+            if index + 1 < column.tabIDs.count {
+                return move(to: column.tabIDs[index + 1], columns: columns)
+            }
+            return move(to: continuous ? Self.row(beyond: column.id, by: 1, in: columns) : nil, columns: columns)
         case .left, .right:
             let direction: TableDirection = key == .left ? .left : .right
             guard let next = neighbor(column.id, direction).flatMap({ id in columns.first { $0.id == id } }), !next.tabIDs.isEmpty else {
@@ -209,6 +218,21 @@ nonisolated struct IslandKeyboardNavigator: Equatable, Sendable {
             cursor = columns.first { !$0.tabIDs.isEmpty }?.tabIDs.first
         }
         remember(in: columns)
+    }
+
+    /// The nearest row past column `id` in `step`'s direction, through columns without rows:
+    /// the next one's first row going down, the previous one's last going up.
+    static func row(beyond id: UUID, by step: Int, in columns: [Column]) -> UUID? {
+        guard var index = columns.firstIndex(where: { $0.id == id }) else { return nil }
+        index += step
+        while columns.indices.contains(index) {
+            let rows = columns[index].tabIDs
+            if let row = step > 0 ? rows.first : rows.last {
+                return row
+            }
+            index += step
+        }
+        return nil
     }
 
     private mutating func move(to tabID: UUID?, columns: [Column]) -> Effect {
