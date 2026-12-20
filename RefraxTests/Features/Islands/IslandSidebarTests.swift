@@ -165,6 +165,26 @@ struct IslandSidebarTests {
     }
 
     @Test
+    func `A popover opened from the sidebar keeps it over the page until the last one closes`() throws {
+        let fixture = try sidebarFixture()
+        _ = fixture.tab("One")
+        let islands = fixture.islands
+        islands.toggleSidebar()
+        #expect(!islands.showsSidebar)
+
+        islands.setSidebarPresentation("pageOptions", isPresented: true)
+        islands.setSidebarPresentation("siteCookies", isPresented: true)
+        #expect(islands.showsSidebar)
+        #expect(!islands.sidebarIsDocked)
+        #expect(islands.navigationInset == 0)
+
+        islands.setSidebarPresentation("pageOptions", isPresented: false)
+        #expect(islands.showsSidebar)
+        islands.setSidebarPresentation("siteCookies", isPresented: false)
+        #expect(!islands.showsSidebar)
+    }
+
+    @Test
     func `Putting the sidebar away ends a reveal latched open`() throws {
         let fixture = try sidebarFixture()
         _ = fixture.tab("One")

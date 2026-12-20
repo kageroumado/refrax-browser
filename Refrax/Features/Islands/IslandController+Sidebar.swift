@@ -10,9 +10,10 @@ extension IslandController {
     }
 
     /// The sidebar is on screen: kept there, or brought over the page by the reveal key while
-    /// it is put away, and kept for a row on its way.
+    /// it is put away, and kept for a row on its way or while one of its popovers is open.
     var showsSidebar: Bool {
-        usesSidebar && !windowState.isSpaceLocked && (!layoutPreference.isSidebarHidden || isRevealed || draggedTabID != nil)
+        usesSidebar && !windowState.isSpaceLocked
+            && (!layoutPreference.isSidebarHidden || isRevealed || draggedTabID != nil || !sidebarPresentations.isEmpty)
     }
 
     /// The sidebar takes its width from the page. Brought back by the reveal key it lies over

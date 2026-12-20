@@ -248,6 +248,9 @@ final class IslandController {
     /// The sidebar view on screen now: the one whose leaving clears the frames above, so a
     /// sidebar leaving after a new one appeared leaves the new one's frames.
     @ObservationIgnored var sidebarOwner: UUID?
+    /// The sidebar's popovers and sheets open now, by name; the sidebar stays while any is
+    /// open, so one opened over the page outlives the reveal key's release.
+    private(set) var sidebarPresentations: Set<String> = []
     /// The last current tab of each island, where a crossing lands.
     @ObservationIgnored private var lastTab: [UUID: UUID] = [:]
     @ObservationIgnored private var captures: [UUID: NSImage] = [:]
@@ -912,6 +915,15 @@ final class IslandController {
     }
 
     /// Keeps the sidebar's frames, in the layer, as it lays itself out.
+    /// Marks the sidebar's popover or sheet `name` open or closed.
+    func setSidebarPresentation(_ name: String, isPresented: Bool) {
+        if isPresented {
+            sidebarPresentations.insert(name)
+        } else {
+            sidebarPresentations.remove(name)
+        }
+    }
+
     func updateSidebar(frame: CGRect, viewport: CGRect) {
         if sidebarFrame != frame {
             sidebarFrame = frame

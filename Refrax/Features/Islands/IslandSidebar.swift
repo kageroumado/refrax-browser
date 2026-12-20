@@ -101,8 +101,9 @@ struct IslandSidebar: View {
 
 // MARK: - Title Bar
 
-/// The row the window's own lights stand in: it moves the window, and its button puts the
-/// sidebar away, or docks it again while it is over the page.
+/// The row the window's own lights stand in: it moves the window, holds the rail's controls
+/// that come and go with their subject, and its last button puts the sidebar away, or docks
+/// it again while it is over the page.
 private struct SidebarTitleBar: View {
     @Environment(IslandController.self) private var islands
 
@@ -110,19 +111,15 @@ private struct SidebarTitleBar: View {
         let docked = islands.sidebarIsDocked
         HStack(spacing: 0) {
             Spacer(minLength: 0)
-            Button {
+            SidebarStatusControls()
+            SidebarControlButton(
+                title: docked ? "Hide Sidebar" : "Keep Sidebar Open",
+                help: docked ? "Hide Sidebar (⌘S)" : "Keep Sidebar Open (⌘S)",
+            ) {
                 islands.toggleSidebar()
             } label: {
                 Image(systemName: docked ? "sidebar.left" : "pin")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 24)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .focusable(false)
-            .help(docked ? "Hide Sidebar (⌘S)" : "Keep Sidebar Open (⌘S)")
-            .accessibilityLabel(docked ? "Hide Sidebar" : "Keep Sidebar Open")
         }
         .padding(.horizontal, IslandSidebar.Layout.horizontalInset)
         .frame(height: IslandSidebar.Layout.titleBarHeight)
@@ -133,18 +130,22 @@ private struct SidebarTitleBar: View {
 
 // MARK: - Address
 
-/// The current page's back, forward, address, and reload, as Glimpse windows have them. A
-/// click on the address opens the lens on it, unfolding from the field.
+/// The current page's back, forward, address, and reload, as Glimpse windows have them, and
+/// the page card's options beside them. A click on the address opens the lens on it,
+/// unfolding from the field.
 private struct SidebarAddressField: View {
     @Environment(WindowState.self) private var windowState
 
     var body: some View {
-        PageAddressField(webPage: windowState.activeWebPage, onEdit: { windowState.editAddress() })
-            .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: IslandSidebar.Layout.addressCornerRadius))
-            // ⌘L and a click on the address unfold the lens from here.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("islands")) } action: { frame in
-                windowState.pageCardFrame = frame
-            }
+        HStack(spacing: 2) {
+            PageAddressField(webPage: windowState.activeWebPage, onEdit: { windowState.editAddress() })
+                .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: IslandSidebar.Layout.addressCornerRadius))
+                // ⌘L and a click on the address unfold the lens from here.
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("islands")) } action: { frame in
+                    windowState.pageCardFrame = frame
+                }
+            SidebarPageOptions()
+        }
     }
 }
 
