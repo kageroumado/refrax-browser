@@ -761,6 +761,7 @@
     {
       "name": "Generic Cookie Banner",
       "match": ["*"],
+      "heuristic": true,
       "detect": [
         "[class*='cookie-banner']",
         "[class*='cookie-consent']",
