@@ -4,35 +4,23 @@ import AppKit
 
 extension RefraxWindowController {
     func observeWindowState() {
-        // Observe settings that affect window background color
-        let colorSettingsChanges = Observations {
+        // The resolved background follows the space, the website color, and the custom color;
+        // the rest is how that color is drawn
+        let backgroundChanges = Observations {
             (
-                self.settings.customWindowBackgroundColorHex,
+                self.windowState.resolvedBackground,
                 self.settings.windowBackgroundMixAmount,
                 self.settings.windowBackgroundMixMode,
                 self.settings.windowBackgroundFillOpacity,
-                self.settings.enableSpaceWindowColoring,
-                self.settings.enableWebsiteWindowColoring,
                 self.settings.websiteColorUseSolidBlend,
             )
         }
-        let settingsTask = Task { @MainActor [weak self] in
-            for await _ in colorSettingsChanges {
+        let backgroundTask = Task { @MainActor [weak self] in
+            for await _ in backgroundChanges {
                 self?.updateWindowBackground()
             }
         }
-        observationTasks.append(settingsTask)
-
-        // Observe the debounced website color for smooth transitions
-        let websiteColorChanges = Observations {
-            self.windowState.debouncedWebsiteColor
-        }
-        let websiteColorTask = Task { @MainActor [weak self] in
-            for await _ in websiteColorChanges {
-                self?.updateWindowBackground()
-            }
-        }
-        observationTasks.append(websiteColorTask)
+        observationTasks.append(backgroundTask)
 
         // The active tab is part of the window's restorable state
         let activeTabChanges = Observations {
