@@ -787,6 +787,23 @@ struct HistoryScopeTests {
         #expect(closed(in: spaces.personal).map(\.index) == [1])
         #expect(closed(in: spaces.personal).first?.tab.spaceID == spaces.personal.id)
     }
+
+    @Test("A private space's browsing is listed only inside it, also once it is deleted")
+    func privateSpaceStaysPrivate() async throws {
+        let spaces = try await Spaces()
+        let state = spaces.env.browserState
+        let secret = spaces.env.spaceManager.createSpace(name: "Secret", iconName: "eye", dataStoreMode: .private)
+        let id = secret.id
+
+        #expect(state.historyScope(for: secret).contains(id))
+        #expect(state.historyScope(for: secret).contains(spaces.personal.id))
+        #expect(!state.historyScope(for: secret).contains(spaces.work.id))
+        #expect(!state.historyScope(for: spaces.personal).contains(id))
+        #expect(!state.historyScope(for: spaces.work).contains(id))
+
+        spaces.env.spaceManager.deleteSpace(secret)
+        #expect(!state.historyScope(for: spaces.personal).contains(id))
+    }
 }
 
 // MARK: - HistoryManager Edge Cases

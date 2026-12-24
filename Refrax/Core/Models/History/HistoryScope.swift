@@ -2,8 +2,9 @@ import Foundation
 
 /// Which spaces' browsing the Command Lens may suggest.
 ///
-/// A space with isolated data sees only its own visits, and no other space sees them.
-/// Every other space shares one pool.
+/// A space with isolated data sees only its own browsing, and no other space sees it. The
+/// spaces with shared data have one pool. A private space sees that pool and its own closed
+/// tabs and downloads, which no other space sees.
 nonisolated enum HistoryScope: Sendable, Equatable {
     /// Visits from every space.
     case everything
@@ -11,7 +12,7 @@ nonisolated enum HistoryScope: Sendable, Equatable {
     /// Visits made in one isolated space.
     case isolated(spaceID: UUID)
 
-    /// Visits made anywhere except in the given isolated spaces.
+    /// Visits made anywhere except in the given spaces.
     case shared(excluding: Set<UUID>)
 
     /// Whether browsing recorded in a space belongs to this scope.
@@ -30,12 +31,12 @@ nonisolated enum HistoryScope: Sendable, Equatable {
     }
 }
 
-/// The isolated spaces that have been deleted.
+/// The isolated and private spaces that have been deleted.
 ///
-/// Their visits stay in history, and only this list still tells those visits apart from the
-/// shared pool's once the space itself is gone.
-nonisolated enum DeletedIsolatedSpaces {
-    private static let key = "History.deletedIsolatedSpaceIDs"
+/// What was browsed in them can outlast them, and only this list still tells it apart from the
+/// shared pool once the space itself is gone.
+nonisolated enum DeletedUnsharedSpaces {
+    private static let key = "History.deletedUnsharedSpaceIDs"
 
     static var ids: Set<UUID> {
         Set((UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:)))
@@ -52,7 +53,7 @@ extension BrowserState {
         if let space, space.dataStoreMode.usesSeparateDataStore {
             return .isolated(spaceID: space.id)
         }
-        let isolated = spaces.filter(\.dataStoreMode.usesSeparateDataStore).map(\.id)
-        return .shared(excluding: DeletedIsolatedSpaces.ids.union(isolated))
+        let unshared = spaces.filter { !$0.dataStoreMode.isGlobal && $0.id != space?.id }.map(\.id)
+        return .shared(excluding: DeletedUnsharedSpaces.ids.union(unshared))
     }
 }

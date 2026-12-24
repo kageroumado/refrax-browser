@@ -626,7 +626,10 @@ final class CommandLensManager {
             isLoading = true
             categorySearchDebouncer.debounce(for: text) { [weak self] in
                 guard let self else { return }
+                let scope = historyScope
                 let results = await searchHistory(query: text)
+                // The space changed while the search ran, and a new search has replaced this one.
+                guard scope == historyScope else { return }
                 suggestions = results
                 isPopupVisible = !results.isEmpty
                 selection = results.isEmpty ? .none : CommandLensSelection(index: 0)
@@ -660,7 +663,9 @@ final class CommandLensManager {
 
     /// Loads recent history entries for display when history mode has empty input.
     private func loadRecentHistory() async {
-        let entries = await historyManager.search(query: "", limit: 20, in: historyScope)
+        let scope = historyScope
+        let entries = await historyManager.search(query: "", limit: 20, in: scope)
+        guard scope == historyScope else { return }
         suggestions = entries.map { entry in
             CommandLensSuggestion(
                 type: .url,
