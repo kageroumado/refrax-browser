@@ -10,17 +10,17 @@ struct RecentlyClosedEmptyStateAction: CommandLensEmptyStateAction {
     let label = "Recently Closed"
 
     func isAvailable(context: EmptyStateContext) -> Bool {
-        !context.undoRedoManager.recentlyClosedTabs.isEmpty
+        !context.recentlyClosedTabs.isEmpty
     }
 
     func execute(context: EmptyStateContext) async -> EmptyStateResult {
-        let recentlyClosed = context.undoRedoManager.recentlyClosedTabs
+        let recentlyClosed = context.recentlyClosedTabs
 
         guard !recentlyClosed.isEmpty else {
             return .none
         }
 
-        let suggestions = recentlyClosed.enumerated().map { index, tabInfo in
+        let suggestions = recentlyClosed.map { index, tabInfo in
             CommandLensSuggestion(
                 type: .recentlyClosed(index: index),
                 text: tabInfo.title,

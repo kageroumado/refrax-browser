@@ -306,6 +306,22 @@ final class CommandLensManager {
         selection = standing.isEmpty ? .none : CommandLensSelection(index: 0)
     }
 
+    /// Replaces what the lens lists when its window changes space while it is open, so no row
+    /// from the space being left stays up in the one being entered.
+    func activeSpaceChanged() {
+        searchTask?.cancel()
+        categorySearchDebouncer.cancel()
+        let wasListing = isPopupVisible
+        suggestions = []
+        selection = .none
+        inlineCompletion = nil
+        inlineCompletionRange = nil
+        updateAvailableEmptyStateActions()
+        if wasListing {
+            onInputChanged(inputText)
+        }
+    }
+
     // MARK: - Empty State Actions
 
     /// Handles an arrow key press when input is empty.
@@ -519,6 +535,7 @@ final class CommandLensManager {
     /// Loads the downloads list for category search mode.
     private func loadDownloadsList() async {
         let downloads = downloadManager.downloads
+            .filter { historyScope.contains($0.spaceID) }
             .sorted { $0.modifiedAt > $1.modifiedAt }
             .prefix(20)
 
@@ -643,7 +660,7 @@ final class CommandLensManager {
 
     /// Loads recent history entries for display when history mode has empty input.
     private func loadRecentHistory() async {
-        let entries = await historyManager.search(query: "", limit: 20)
+        let entries = await historyManager.search(query: "", limit: 20, in: historyScope)
         suggestions = entries.map { entry in
             CommandLensSuggestion(
                 type: .url,
@@ -662,7 +679,7 @@ final class CommandLensManager {
 
     /// Searches history with the given query.
     private func searchHistory(query: String) async -> [CommandLensSuggestion] {
-        let entries = await historyManager.search(query: query, limit: 20)
+        let entries = await historyManager.search(query: query, limit: 20, in: historyScope)
         return entries.map { entry in
             CommandLensSuggestion(
                 type: .url,
@@ -727,7 +744,7 @@ final class CommandLensManager {
     private func searchDownloads(query: String) -> [CommandLensSuggestion] {
         let lowercaseQuery = query.lowercased()
         let downloads = downloadManager.downloads
-            .filter { $0.destinationFilename.lowercased().contains(lowercaseQuery) }
+            .filter { historyScope.contains($0.spaceID) && $0.destinationFilename.lowercased().contains(lowercaseQuery) }
             .sorted { $0.modifiedAt > $1.modifiedAt }
             .prefix(20)
 
@@ -821,7 +838,13 @@ final class CommandLensManager {
             currentTabID: windowState.focusedWebPage?.id,
             selectedSearchEngine: selectedSearchEngine,
             currentURL: windowState.focusedPage?.url,
+            historyScope: historyScope,
         )
+    }
+
+    /// The spaces whose browsing the lens may show in this window's active space.
+    private var historyScope: HistoryScope {
+        tabManager.state.historyScope(for: windowState.activeSpace)
     }
 
     private func createEmptyStateContext() -> EmptyStateContext {
@@ -831,6 +854,7 @@ final class CommandLensManager {
             windowState: windowState,
             settings: browserSettings,
             undoRedoManager: tabManager.undoRedoManager,
+            historyScope: historyScope,
         )
     }
 

@@ -14,12 +14,9 @@ actor HistoryQueryActor {
     ///
     /// Uses the indexed `searchableText` field for efficient database-level
     /// filtering instead of loading all entries into memory.
-    func search(query: String, limit: Int = 50) -> [HistoryEntryData] {
+    func search(query: String, limit: Int = 50, in scope: HistoryScope = .everything) -> [HistoryEntryData] {
         var descriptor = FetchDescriptor<HistoryEntry>(
-            predicate: #Predicate { entry in
-                // Never `.contains(_:)`: in a predicate it resolves to the Regex overload, which SwiftData rejects.
-                entry.searchableText.localizedStandardContains(query)
-            },
+            predicate: searchPredicate(query: query, scope: scope),
             sortBy: [SortDescriptor(\.visitedAt, order: .reverse)],
         )
         descriptor.fetchLimit = limit
@@ -30,6 +27,30 @@ actor HistoryQueryActor {
         } catch {
             Logger.error("Failed to search history: \(error)", category: Logger.data)
             return []
+        }
+    }
+
+    /// The scope is part of the predicate so that the fetch limit counts only entries in scope.
+    private func searchPredicate(query: String, scope: HistoryScope) -> Predicate<HistoryEntry> {
+        // Never `.contains(_:)` on the text: in a predicate it resolves to the Regex overload, which SwiftData rejects.
+        switch scope {
+        case .everything:
+            return #Predicate { entry in
+                entry.searchableText.localizedStandardContains(query)
+            }
+
+        case let .isolated(spaceID):
+            let id: UUID? = spaceID
+            return #Predicate { entry in
+                entry.spaceID == id && entry.searchableText.localizedStandardContains(query)
+            }
+
+        case let .shared(excluded):
+            let ids = excluded.map(Optional.some)
+            return #Predicate { entry in
+                (entry.spaceID == nil || !ids.contains(entry.spaceID))
+                    && entry.searchableText.localizedStandardContains(query)
+            }
         }
     }
 

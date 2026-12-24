@@ -26,6 +26,9 @@ struct SuggestionContext: Sendable {
     /// The URL of the current page, if available.
     let currentURL: URL?
 
+    /// The spaces whose browsing may be suggested.
+    let historyScope: HistoryScope
+
     /// The domain of the current page, if available.
     var currentDomain: String? {
         currentURL?.host
@@ -39,18 +42,21 @@ struct SuggestionContext: Sendable {
     ///   - currentTabID: The ID of the currently active tab.
     ///   - selectedSearchEngine: The search engine selected via keyword, if any.
     ///   - currentURL: The URL of the current page.
+    ///   - historyScope: The spaces whose browsing may be suggested.
     init(
         input: String,
         settings: BrowserSettings,
         currentTabID: UUID?,
         selectedSearchEngine: SearchEngine?,
         currentURL: URL? = nil,
+        historyScope: HistoryScope = .everything,
     ) {
         self.input = input
         self.settings = settings
         self.currentTabID = currentTabID
         self.selectedSearchEngine = selectedSearchEngine
         self.currentURL = currentURL
+        self.historyScope = historyScope
 
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         self.isEmptyInput = trimmed.isEmpty

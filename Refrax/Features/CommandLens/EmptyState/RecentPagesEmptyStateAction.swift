@@ -16,7 +16,7 @@ struct RecentPagesEmptyStateAction: CommandLensEmptyStateAction {
     func isAvailable(context: EmptyStateContext) -> Bool {
         // Available if there are any tabs or recently closed tabs
         let hasTabs = context.windowState.activeSpace?.tabs.isEmpty == false
-        let hasRecentlyClosed = !context.undoRedoManager.recentlyClosedTabs.isEmpty
+        let hasRecentlyClosed = !context.recentlyClosedTabs.isEmpty
         return hasTabs || hasRecentlyClosed
     }
 
@@ -52,16 +52,17 @@ struct RecentPagesEmptyStateAction: CommandLensEmptyStateAction {
         }
 
         // Get recently closed tabs
-        let recentlyClosed = context.undoRedoManager.recentlyClosedTabs
+        let recentlyClosed = context.recentlyClosedTabs
         if !recentlyClosed.isEmpty {
-            let closedSuggestions = recentlyClosed.enumerated().map { index, tabInfo -> CommandLensSuggestion in
+            let closedSuggestions = recentlyClosed.enumerated().map { row, closed -> CommandLensSuggestion in
+                let (index, tabInfo) = closed
                 let timeLabel = relativeTimeString(from: tabInfo.closedAt)
                 return CommandLensSuggestion(
                     type: .recentlyClosed(index: index),
                     text: tabInfo.customName ?? tabInfo.title,
                     description: tabInfo.url.absoluteString + (timeLabel.isEmpty ? "" : " • \(timeLabel)"),
                     iconName: "arrow.uturn.backward",
-                    groupHeader: index == 0 ? "Recently Closed" : nil,
+                    groupHeader: row == 0 ? "Recently Closed" : nil,
                     isRemovable: false,
                     keywordAction: nil,
                     url: tabInfo.url,

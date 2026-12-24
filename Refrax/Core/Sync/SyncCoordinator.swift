@@ -344,7 +344,11 @@ private extension SyncCoordinator {
     /// Deletes a local model by UUID and record type.
     func deleteLocalModel(uuid: UUID, recordType: String, in context: ModelContext) {
         switch recordType {
-        case "Space": deleteModel(Space.self, uuid: uuid, in: context)
+        case "Space":
+            if fetchModelByUUID(Space.self, uuid: uuid, in: context)?.dataStoreMode.usesSeparateDataStore == true {
+                DeletedIsolatedSpaces.insert(uuid)
+            }
+            deleteModel(Space.self, uuid: uuid, in: context)
         case "Tab": deleteModel(Tab.self, uuid: uuid, in: context)
         case "TabPage": deleteModel(TabPage.self, uuid: uuid, in: context)
         case "TabGroup": deleteModel(TabGroup.self, uuid: uuid, in: context)

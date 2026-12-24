@@ -18,10 +18,10 @@ import Foundation
 /// let cache = FrequentDestinationsCache()
 ///
 /// // Record visits from browsing
-/// cache.recordVisit(url: url, title: pageTitle)
+/// cache.recordVisit(url: url, title: pageTitle, spaceID: space.id)
 ///
 /// // Search for suggestions
-/// let matches = cache.search(query: "git")
+/// let matches = cache.search(query: "git", in: scope)
 /// ```
 ///
 /// ## Rebuild from History
@@ -29,7 +29,7 @@ import Foundation
 /// On app launch, rebuild the cache from persisted history entries:
 ///
 /// ```swift
-/// cache.rebuild(from: historyManager.recentEntries(limit: 1000))
+/// cache.rebuild(from: maintenanceActor.fetchRecentEntriesForFrequentDestinations())
 /// ```
 final class FrequentDestinationsCache {
     // MARK: - Properties
@@ -52,12 +52,13 @@ final class FrequentDestinationsCache {
     // MARK: - Public Methods
 
     /// Add or update a destination in the cache.
-    func recordVisit(url: URL, title: String?) {
+    func recordVisit(url: URL, title: String?, spaceID: UUID?) {
         let domain = url.host ?? url.absoluteString
 
         if let index = domainIndex[domain] {
             destinations[index].visitCount += 1
             destinations[index].lastVisited = Date()
+            destinations[index].spaceIDs.insert(spaceID)
             if let title {
                 destinations[index].updateDisplayTitle(title)
             }
@@ -66,6 +67,7 @@ final class FrequentDestinationsCache {
                 domain: domain,
                 url: url,
                 displayTitle: title ?? domain,
+                spaceIDs: [spaceID],
             )
             destinations.append(destination)
             domainIndex[domain] = destinations.count - 1
@@ -79,16 +81,18 @@ final class FrequentDestinationsCache {
     /// Uses pre-computed lowercase search text for efficient matching without
     /// repeated string allocations.
     ///
-    /// - Parameter query: Search query to match against domain and title.
+    /// - Parameters:
+    ///   - query: Search query to match against domain and title.
+    ///   - scope: The spaces whose visits count.
     /// - Returns: Matching destinations, limited to 20 results.
-    func search(query: String) -> [CachedDestination] {
-        guard !query.isEmpty else { return Array(destinations.prefix(10)) }
+    func search(query: String, in scope: HistoryScope) -> [CachedDestination] {
+        guard !query.isEmpty else { return Array(destinations.lazy.filter { $0.wasVisited(in: scope) }.prefix(10)) }
 
         let lowercasedQuery = query.lowercased()
 
         return destinations
             .lazy
-            .filter { $0.searchText.contains(lowercasedQuery) }
+            .filter { $0.wasVisited(in: scope) && $0.searchText.contains(lowercasedQuery) }
             .prefix(20)
             .map(\.self)
     }
@@ -110,9 +114,11 @@ final class FrequentDestinationsCache {
     /// `github.com/user/repo`) but not the root domain (`github.com`).
     /// Used by ``BaseDomainSynthesisProvider`` to suggest root domain navigation.
     ///
-    /// - Parameter query: Search query to match against domain names.
+    /// - Parameters:
+    ///   - query: Search query to match against domain names.
+    ///   - scope: The spaces whose visits count.
     /// - Returns: Tuples of (domain, URL) for matching domains with subpage visits only.
-    func baseDomainSuggestions(query: String) -> [(domain: String, url: URL)] {
+    func baseDomainSuggestions(query: String, in scope: HistoryScope) -> [(domain: String, url: URL)] {
         guard !query.isEmpty else { return [] }
 
         let lowercased = query.lowercased()
@@ -122,71 +128,30 @@ final class FrequentDestinationsCache {
             .filter { destination in
                 let path = destination.url.path
                 let hasSubpagePath = !path.isEmpty && path != "/"
-                return hasSubpagePath && destination.domain.lowercased().contains(lowercased)
+                return hasSubpagePath && destination.wasVisited(in: scope) && destination.domain.lowercased().contains(lowercased)
             }
             .prefix(5)
             .map { (domain: $0.domain, url: $0.url) }
     }
 
-    /// Rebuild cache from history entries.
+    /// Rebuilds the cache, grouping visits by domain.
     ///
-    /// Groups entries by domain and counts visits. Called on app launch to
-    /// restore the cache from persisted history.
-    func rebuild(from historyEntries: [HistoryEntry]) {
-        let items = historyEntries.map { entry in
-            (domain: entry.domain, url: entry.url, title: entry.title, visitedAt: entry.visitedAt)
-        }
-        rebuildFromItems(items)
-    }
+    /// Takes transferable data because `@Model` objects can't cross from the background
+    /// actor that reads history.
+    func rebuild(from visits: [FrequentDestinationData]) {
+        var byDomain: [String: CachedDestination] = [:]
 
-    /// Rebuild cache from transferable destination data.
-    ///
-    /// Used when rebuilding from a background actor where `@Model` objects
-    /// can't be passed across actor boundaries.
-    func rebuild(from data: [FrequentDestinationData]) {
-        let items = data.map { entry in
-            (domain: entry.domain, url: entry.url, title: entry.title, visitedAt: entry.visitedAt)
-        }
-        rebuildFromItems(items)
-    }
-
-    /// Core rebuild implementation shared by both public rebuild methods.
-    private func rebuildFromItems(_ items: [(domain: String, url: URL, title: String?, visitedAt: Date)]) {
-        destinations.removeAll()
-        domainIndex.removeAll()
-
-        // Group by domain and count entries (each entry is one visit)
-        var domainMap: [String: (url: URL, title: String?, count: Int, lastVisited: Date)] = [:]
-
-        for item in items {
-            if let existing = domainMap[item.domain] {
-                domainMap[item.domain] = (
-                    url: existing.url,
-                    title: item.title ?? existing.title,
-                    count: existing.count + 1,
-                    lastVisited: max(existing.lastVisited, item.visitedAt),
-                )
-            } else {
-                domainMap[item.domain] = (
-                    url: item.url,
-                    title: item.title,
-                    count: 1,
-                    lastVisited: item.visitedAt,
-                )
-            }
-        }
-
-        // Convert to cached destinations
-        destinations = domainMap.map { domain, info in
-            CachedDestination(
-                domain: domain,
-                url: info.url,
-                displayTitle: info.title ?? domain,
-                visitCount: info.count,
-                lastVisited: info.lastVisited,
+        for visit in visits where byDomain[visit.domain]?.add(visit) == nil {
+            byDomain[visit.domain] = CachedDestination(
+                domain: visit.domain,
+                url: visit.url,
+                displayTitle: visit.title ?? visit.domain,
+                lastVisited: visit.visitedAt,
+                spaceIDs: [visit.spaceID],
             )
         }
 
+        destinations = Array(byDomain.values)
         sortAndTrim()
     }
 
@@ -233,6 +198,9 @@ struct CachedDestination: Identifiable {
     var visitCount: Int
     var lastVisited: Date
 
+    /// The spaces the domain was visited in; `nil` stands for favorites and imported history.
+    var spaceIDs: Set<UUID?>
+
     /// Pre-computed lowercase search text for efficient filtering.
     private(set) var searchText: String
 
@@ -242,13 +210,30 @@ struct CachedDestination: Identifiable {
         displayTitle: String,
         visitCount: Int = 1,
         lastVisited: Date = Date(),
+        spaceIDs: Set<UUID?>,
     ) {
         self.domain = domain
         self.url = url
         self.displayTitle = displayTitle
         self.visitCount = visitCount
         self.lastVisited = lastVisited
+        self.spaceIDs = spaceIDs
         self.searchText = Self.buildSearchText(domain: domain, displayTitle: displayTitle)
+    }
+
+    /// Whether any visit to the domain was made in a scope.
+    func wasVisited(in scope: HistoryScope) -> Bool {
+        spaceIDs.contains { scope.contains($0) }
+    }
+
+    /// Counts another visit to the domain.
+    mutating func add(_ visit: FrequentDestinationData) {
+        visitCount += 1
+        lastVisited = max(lastVisited, visit.visitedAt)
+        spaceIDs.insert(visit.spaceID)
+        if let title = visit.title, title != displayTitle {
+            updateDisplayTitle(title)
+        }
     }
 
     /// Updates display title and rebuilds search text.

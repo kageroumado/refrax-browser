@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Determines how browsing data (cookies, cache, localStorage, etc.) is stored
 /// and isolated for tabs within a space.
-enum DataStoreMode: String, Codable, CaseIterable, Sendable {
+nonisolated enum DataStoreMode: String, Codable, CaseIterable, Sendable {
     /// Uses the shared default data store.
     ///
     /// All spaces with this mode share cookies, cache, and browsing data.
@@ -15,6 +15,7 @@ enum DataStoreMode: String, Codable, CaseIterable, Sendable {
     ///
     /// The space gets its own data store identified by its UUID. Cookies, cache,
     /// and browsing data are isolated from other spaces but persist across sessions.
+    /// The Command Lens suggests its history only inside it (see ``HistoryScope``).
     case separate
 
     /// Uses a non-persistent (ephemeral) data store.
@@ -58,7 +59,7 @@ enum DataStoreMode: String, Codable, CaseIterable, Sendable {
         case .global:
             "Share cookies and data with other spaces"
         case .separate:
-            "Isolated cookies and data, persisted across sessions"
+            "Isolated cookies, data and history suggestions, persisted across sessions"
         case .private:
             "No data saved to disk, cleared when closed"
         }

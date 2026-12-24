@@ -89,6 +89,7 @@ actor HistoryMaintenanceActor {
                     url: entry.url,
                     title: entry.title,
                     visitedAt: entry.visitedAt,
+                    spaceID: entry.spaceID,
                 )
             }
         } catch {
@@ -107,6 +108,7 @@ struct FrequentDestinationData: Sendable {
     let url: URL
     let title: String?
     let visitedAt: Date
+    let spaceID: UUID?
 }
 
 // MARK: - Maintenance Operations

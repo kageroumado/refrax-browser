@@ -40,6 +40,16 @@ struct EmptyStateContext: Sendable {
     let windowState: WindowState
     let settings: BrowserSettings
     let undoRedoManager: UndoRedoManager
+
+    /// The spaces whose browsing may be listed.
+    let historyScope: HistoryScope
+
+    /// Recently closed tabs in scope, each with the index that reopens it.
+    var recentlyClosedTabs: [(index: Int, tab: ClosedTabInfo)] {
+        undoRedoManager.recentlyClosedTabs.enumerated()
+            .filter { historyScope.contains($0.element.spaceID) }
+            .map { (index: $0.offset, tab: $0.element) }
+    }
 }
 
 /// A quick action available when CommandLens has no input.
@@ -64,7 +74,7 @@ struct EmptyStateContext: Sendable {
 ///     let label = "Recently Closed"
 ///
 ///     func execute(context: EmptyStateContext) async -> EmptyStateResult {
-///         let closed = context.historyManager.recentlyClosed
+///         let closed = context.recentlyClosedTabs
 ///         let suggestions = closed.map { /* convert to suggestion */ }
 ///         return .showSuggestions(suggestions)
 ///     }

@@ -641,6 +641,154 @@ struct HistoryManagerFrequentDestinationsTests {
     }
 }
 
+// MARK: - History Scope Tests
+
+@Suite("History Scope", .tags(.historyManager), .serialized)
+@MainActor
+struct HistoryScopeTests {
+    @MainActor
+    private struct Spaces {
+        let env: TabManagerTestEnvironment
+        let work: Space
+        let personal: Space
+        let errands: Space
+
+        /// One isolated space and two shared ones, each with a visit to its own page, plus a
+        /// visit that belongs to no space.
+        init() async throws {
+            self.env = try TabManagerTestEnvironment()
+            self.work = env.spaceManager.createSpace(name: "Work", iconName: "star", dataStoreMode: .separate)
+            self.personal = env.spaceManager.createSpace(name: "Personal", iconName: "heart")
+            self.errands = env.spaceManager.createSpace(name: "Errands", iconName: "cart")
+
+            for (host, space) in [("work", work), ("personal", personal), ("errands", errands), ("imported", nil)] {
+                try env.historyManager.recordNavigation(
+                    url: #require(URL(string: "https://\(host).example.com/report")),
+                    title: "Quarterly \(host)",
+                    tabID: UUID(),
+                    spaceID: space?.id,
+                )
+            }
+            try env.modelContext.save()
+            await env.historyManager.performDeferredMaintenance(modelContainer: env.modelContainer)
+        }
+
+        func titles(in space: Space?, limit: Int = 50) async -> Set<String?> {
+            let scope = env.browserState.historyScope(for: space)
+            return await Set(env.historyManager.search(query: "quarterly", limit: limit, in: scope).map(\.title))
+        }
+    }
+
+    @Test("An isolated space finds only its own visits")
+    func isolatedSpaceFindsOwnVisits() async throws {
+        let spaces = try await Spaces()
+        #expect(await spaces.titles(in: spaces.work) == ["Quarterly work"])
+    }
+
+    @Test("Shared spaces find each other's visits and imported history, never an isolated space's")
+    func sharedSpacesSharePool() async throws {
+        let spaces = try await Spaces()
+        let pool: Set<String?> = ["Quarterly personal", "Quarterly errands", "Quarterly imported"]
+        #expect(await spaces.titles(in: spaces.personal) == pool)
+        #expect(await spaces.titles(in: nil) == pool)
+    }
+
+    @Test("Shared spaces find every visit when no space is isolated")
+    func noIsolatedSpaces() async throws {
+        let spaces = try await Spaces()
+        let results = await spaces.env.historyManager.search(query: "quarterly", in: .shared(excluding: []))
+        #expect(results.count == 4)
+    }
+
+    @Test("Visits out of scope don't use up the limit")
+    func limitCountsOnlyScope() async throws {
+        let spaces = try await Spaces()
+        #expect(await spaces.titles(in: spaces.work, limit: 1) == ["Quarterly work"])
+    }
+
+    @Test("A deleted isolated space's visits stay out of the other spaces")
+    func deletedIsolatedSpaceStaysIsolated() async throws {
+        let spaces = try await Spaces()
+        spaces.env.spaceManager.deleteSpace(spaces.work)
+        #expect(await !spaces.titles(in: spaces.personal).contains("Quarterly work"))
+    }
+
+    @Test("Frequent destinations follow the scope, before and after a rebuild")
+    func frequentDestinationsFollowScope() async throws {
+        let spaces = try await Spaces()
+        let cache = spaces.env.historyManager.frequentDestinations
+        let work = spaces.env.browserState.historyScope(for: spaces.work)
+        let personal = spaces.env.browserState.historyScope(for: spaces.personal)
+
+        #expect(cache.baseDomainSuggestions(query: "example", in: work).map(\.domain) == ["work.example.com"])
+        #expect(cache.baseDomainSuggestions(query: "work", in: personal).isEmpty)
+        #expect(cache.search(query: "example", in: personal).count == 3)
+
+        try cache.recordVisit(url: #require(URL(string: "https://work.example.com/a")), title: nil, spaceID: spaces.personal.id)
+        #expect(cache.baseDomainSuggestions(query: "work", in: personal).count == 1)
+        #expect(cache.baseDomainSuggestions(query: "work", in: work).count == 1)
+    }
+
+    @Test("An open lens drops the rows of the space it leaves")
+    func openLensFollowsSpaceSwitch() async throws {
+        let spaces = try await Spaces()
+        let env = spaces.env
+        let windowState = env.makeActiveWindowState(with: spaces.work)
+        let lens = CommandLensManager(
+            tabManager: env.tabManager,
+            historyManager: env.historyManager,
+            windowState: windowState,
+            browserSettings: env.settings,
+            siteSettingsManager: env.siteSettingsManager,
+            downloadManager: env.downloadManager,
+            extensionManager: env.extensionManager,
+            customSearchEngineManager: env.customSearchEngineManager,
+            localNetworkSource: EmptyLocalNetworkSource(),
+        )
+
+        func historyRows() async throws -> Set<String> {
+            for _ in 0 ..< 200 where lens.isLoading {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            return Set(lens.suggestions.map(\.text).filter { $0.hasPrefix("Quarterly ") })
+        }
+
+        lens.onInputChanged("quarterly")
+        #expect(try await historyRows() == ["Quarterly work"])
+
+        windowState.setActiveSpace(spaces.personal)
+        lens.activeSpaceChanged()
+        #expect(lens.suggestions.isEmpty)
+        #expect(try await historyRows() == ["Quarterly personal", "Quarterly errands", "Quarterly imported"])
+    }
+
+    @Test("Recently closed tabs in scope keep the index that reopens them")
+    func recentlyClosedTabsKeepIndex() async throws {
+        let spaces = try await Spaces()
+        let env = spaces.env
+        for space in [spaces.personal, spaces.work] {
+            let tab = try Tab(space: space, url: #require(URL(string: "https://\(space.name).example.com")))
+            env.modelContext.insert(tab)
+            env.undoRedoManager.registerCloseTab(ClosedTabInfo(tab: tab))
+        }
+
+        func closed(in space: Space) -> [(index: Int, tab: ClosedTabInfo)] {
+            EmptyStateContext(
+                tabManager: env.tabManager,
+                historyManager: env.historyManager,
+                windowState: env.makeWindowState(),
+                settings: env.settings,
+                undoRedoManager: env.undoRedoManager,
+                historyScope: env.browserState.historyScope(for: space),
+            ).recentlyClosedTabs
+        }
+
+        #expect(closed(in: spaces.work).map(\.index) == [0])
+        #expect(closed(in: spaces.personal).map(\.index) == [1])
+        #expect(closed(in: spaces.personal).first?.tab.spaceID == spaces.personal.id)
+    }
+}
+
 // MARK: - HistoryManager Edge Cases
 
 @Suite("HistoryManager Edge Cases", .tags(.historyManager), .serialized)

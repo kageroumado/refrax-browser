@@ -568,6 +568,9 @@ final class BrowserState {
         for tab in space.tabs {
             removeFromIndex(tab)
         }
+        if space.dataStoreMode.usesSeparateDataStore {
+            DeletedIsolatedSpaces.insert(space.id)
+        }
         spaces.remove(at: index)
         incrementListVersion()
     }

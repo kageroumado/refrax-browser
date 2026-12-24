@@ -81,6 +81,7 @@ struct CommandLensView: View {
                 cancelAutoShowButtonsTimer()
             }
         }
+        .onChange(of: windowState.activeSpaceID) { manager.activeSpaceChanged() }
         .onDisappear {
             cancelAutoShowButtonsTimer()
             manager.reset()

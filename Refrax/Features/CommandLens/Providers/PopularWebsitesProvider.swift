@@ -25,7 +25,7 @@ struct PopularWebsitesProvider: CommandLensSuggestionProvider {
     }
 
     func suggestions(for context: SuggestionContext) async -> [CommandLensSuggestion] {
-        let historyMatches = frequentDestinations.search(query: context.input)
+        let historyMatches = frequentDestinations.search(query: context.input, in: context.historyScope)
         guard historyMatches.count < 3 else { return [] }
 
         let websites = PopularWebsitesService.search(query: context.input, limit: maxSuggestions)

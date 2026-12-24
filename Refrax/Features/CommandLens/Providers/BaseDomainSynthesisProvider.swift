@@ -25,7 +25,7 @@ struct BaseDomainSynthesisProvider: CommandLensSuggestionProvider {
     }
 
     func suggestions(for context: SuggestionContext) async -> [CommandLensSuggestion] {
-        let domains = frequentDestinations.baseDomainSuggestions(query: context.input)
+        let domains = frequentDestinations.baseDomainSuggestions(query: context.input, in: context.historyScope)
 
         return domains.prefix(maxSuggestions).compactMap { entry in
             guard let url = URL(string: "https://\(entry.domain)") else { return nil }

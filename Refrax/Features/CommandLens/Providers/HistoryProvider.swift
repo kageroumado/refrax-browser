@@ -3,7 +3,7 @@ import Foundation
 /// Provides suggestions from the user's browsing history.
 ///
 /// This provider searches through history entries matching the user's
-/// query by title or URL. History suggestions are removable, allowing
+/// query by title or URL, within the context's ``HistoryScope``. History suggestions are removable, allowing
 /// users to delete entries they don't want suggested.
 struct HistoryProvider: CommandLensSuggestionProvider {
     let id = "history"
@@ -22,7 +22,7 @@ struct HistoryProvider: CommandLensSuggestionProvider {
     }
 
     func suggestions(for context: SuggestionContext) async -> [CommandLensSuggestion] {
-        let entries = await historyManager.search(query: context.input, limit: maxSuggestions)
+        let entries = await historyManager.search(query: context.input, limit: maxSuggestions, in: context.historyScope)
 
         return entries.map { entry in
             CommandLensSuggestion(

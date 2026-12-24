@@ -174,7 +174,7 @@ final class HistoryManager {
         activeEntries[tabID] = entry
 
         // Update frequent destinations cache
-        frequentDestinations.recordVisit(url: normalizedURL, title: title)
+        frequentDestinations.recordVisit(url: normalizedURL, title: title, spaceID: spaceID)
 
         return entry
     }
@@ -304,9 +304,14 @@ final class HistoryManager {
     ///
     /// Uses the indexed `searchableText` field for efficient database-level
     /// filtering. Runs on background actor to avoid blocking main thread.
-    func search(query: String, limit: Int = 50) async -> [HistoryEntryData] {
+    ///
+    /// - Parameters:
+    ///   - query: Text to find in titles and addresses.
+    ///   - limit: Maximum number of results to return.
+    ///   - scope: The spaces whose visits to search.
+    func search(query: String, limit: Int = 50, in scope: HistoryScope = .everything) async -> [HistoryEntryData] {
         guard let queryActor else { return [] }
-        return await queryActor.search(query: query, limit: limit)
+        return await queryActor.search(query: query, limit: limit, in: scope)
     }
 
     /// Get history entries within a date range.

@@ -2,9 +2,9 @@ import Foundation
 
 /// Provides archived tabs to restore, for input that starts with "archived".
 ///
-/// "archived" lists the most recently archived tabs in every open, non-private space; "archived:" or "archived "
-/// followed by text narrows them to tabs whose title, name, or address contains it. Choosing
-/// one restores it to its space and opens it.
+/// "archived" lists the most recently archived tabs of the open, non-private spaces within the
+/// context's ``HistoryScope``; "archived:" or "archived " followed by text narrows them to tabs
+/// whose title, name, or address contains it. Choosing one restores it to its space and opens it.
 struct ArchivedTabsProvider: CommandLensSuggestionProvider {
     let id = "archived-tabs"
     let priority = 55
@@ -27,6 +27,7 @@ struct ArchivedTabsProvider: CommandLensSuggestionProvider {
     func suggestions(for context: SuggestionContext) async -> [CommandLensSuggestion] {
         guard let query = Self.query(in: context.input) else { return [] }
         let archived = tabManager.browsableArchivedTabs
+            .filter { context.historyScope.contains($0.space?.id) }
             .filter { query.isEmpty || matches($0, query: query) }
             .sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
 
